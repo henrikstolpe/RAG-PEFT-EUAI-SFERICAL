@@ -1,34 +1,33 @@
 # simplePEFT
 
-Small QLoRA fine-tuning project: a 4-bit (NF4) quantized 7B model with LoRA adapters, using PyTorch, Transformers, PEFT and bitsandbytes.
+Small LoRA fine-tuning project using **TensorFlow** (Keras 3 with the TensorFlow backend) and KerasHub. It fine-tunes `Gemma 2 9B Instruct` on 2000 samples of `timdettmers/openassistant-guanaco`, converted to Gemma's chat format.
 
-Defaults: `Qwen/Qwen2.5-7B-Instruct` fine-tuned on 2000 samples of `timdettmers/openassistant-guanaco`. Needs a Linux machine with an NVIDIA GPU (~12-16 GB VRAM) and a working CUDA driver (`nvidia-smi` should list the GPU).
-Any 3-7B causal LM works via `--model` (e.g. `mistralai/Mistral-7B-v0.3`, `Qwen/Qwen2.5-3B-Instruct`).
+Notes:
+- This is **LoRA, not QLoRA**. 4-bit NF4 quantization (bitsandbytes) only exists for PyTorch. The base model is kept frozen in bfloat16 (~18 GB) and only the small LoRA adapters are trained, which fits easily on a large GPU such as a B300.
+- LoRA is applied by KerasHub to the attention projection layers of the model.
+- Any KerasHub Gemma preset works via `--model` (e.g. `hf://google/gemma-2-2b-it` for a smaller test run).
 
 ## Requirements
 
 | Requirement | Version / notes |
 |---|---|
 | OS | Linux x86_64 (e.g. Ubuntu 22.04 / 24.04) |
-| GPU | NVIDIA, ~12-16 GB VRAM for 7B (a 3B model fits in ~8 GB) |
-| NVIDIA driver | 525 or newer (supports CUDA 12.x) |
-| Python | 3.10, 3.11 or 3.12 |
-| Disk | ~20 GB free (model download ~15 GB plus pip packages) |
-| Internet | Hugging Face Hub access for model and dataset downloads |
+| GPU | NVIDIA, compute capability 10.3 (Blackwell Ultra) |
+| NVIDIA driver | 575 or newer (needed for CUDA 12.9 / compute capability 10.3) |
+| Python | 3.11 or 3.12 |
+| Disk | ~40 GB free (model download ~18 GB plus packages) |
+| Internet | Hugging Face Hub access for the model and dataset |
 
-The CUDA toolkit does not need to be installed separately: the PyTorch and bitsandbytes wheels bundle the CUDA libraries. Only the NVIDIA driver is needed.
+The CUDA toolkit does not need to be installed separately: `tensorflow[and-cuda]` installs the CUDA 12 libraries via pip. Only the NVIDIA driver is needed.
 
 Python packages (pinned in [requirements.txt](requirements.txt)):
 
 | Package | Version |
 |---|---|
-| torch | 2.5.1 |
-| transformers | 4.46.3 |
-| peft | 0.13.2 |
-| bitsandbytes | 0.44.1 |
-| datasets | 3.1.0 |
-| accelerate | 1.1.1 |
-| huggingface_hub | 0.26.2 |
+| tensorflow[and-cuda] | 2.21.0 |
+| keras | 3.16.0 |
+| keras-hub | 0.34.0 |
+| datasets | 4.8.5 |
 
 ## Installation
 
@@ -42,11 +41,10 @@ sudo apt install -y git python3 python3-venv python3-pip
 Check the GPU driver and Python version:
 
 ```bash
-nvidia-smi          # must list your GPU; if not, install the NVIDIA driver first
-python3 --version   # must be 3.10, 3.11 or 3.12
+nvidia-smi                                          # must list your GPU; driver >= 575
+nvidia-smi --query-gpu=name,compute_cap --format=csv   # compute_cap should show 10.3
+python3 --version                                   # must be 3.11 or 3.12
 ```
-
-If `nvidia-smi` fails, install a driver (on Ubuntu: `sudo ubuntu-drivers autoinstall`, then reboot).
 
 ### 2. Clone and create the virtual environment
 
@@ -64,41 +62,48 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-This installs all pinned packages, including the CUDA 12.4 build of PyTorch (the default PyPI wheel on Linux). The download is several GB.
+pip picks the newest CUDA 12.x libraries allowed by TensorFlow (CUDA 12.9), which is what compute capability 10.3 needs. The download is several GB.
 
 ### 4. Verify the installation
 
 ```bash
-python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-python -m bitsandbytes
+python -c "import tensorflow as tf; print(tf.__version__, tf.config.list_physical_devices('GPU'))"
+python -c "import os; os.environ['KERAS_BACKEND']='tensorflow'; import keras, keras_hub; print(keras.__version__, keras.backend.backend(), keras_hub.__version__)"
 ```
 
-The first command should print `2.5.1+cu124 True <your GPU name>`. The second should end with `SUCCESS!`. If `torch.cuda.is_available()` prints `False`, the driver is missing or too old.
+The first command must list at least one `PhysicalDevice(name='/physical_device:GPU:0', ...)`. The second should print `3.16.0 tensorflow 0.34.0`.
 
-### 5. Hugging Face token
+### 5. Hugging Face token and model access
 
-Create a token (read access is enough, write access is needed for `--push_to_hub`) at https://huggingface.co/settings/tokens, then either:
+Create a token (read access is enough) at https://huggingface.co/settings/tokens, and accept the Gemma license at https://huggingface.co/google/gemma-2-9b-it. Then either:
 
 ```bash
 export HF_TOKEN="hf_..."      # only for the current shell; never commit your token
 ```
 
-or store it once outside the repo with `huggingface-cli login`.
+or store it once outside the repo with `pip install -U "huggingface_hub[cli]" && huggingface-cli login`.
 
-For gated models (e.g. Llama), also accept the model's license on its Hugging Face page. The default Qwen model is not gated.
+The default model `hf://google/gemma-2-9b-it` is downloaded from Hugging Face and converted by KerasHub on load. To use the official Keras checkpoints from Kaggle instead, set `KAGGLE_USERNAME` and `KAGGLE_KEY` (after accepting the license on Kaggle) and pass `--model gemma2_instruct_9b_en`.
 
 ## Train
 
 ```bash
 python train.py
-python train.py --model Qwen/Qwen2.5-3B-Instruct --max_samples 500   # quicker/smaller
-python train.py --push_to_hub your-username/qlora-adapter             # optional upload to the Hub
+python train.py --model hf://google/gemma-2-2b-it --max_samples 500   # quicker/smaller test run
+python train.py --batch_size 8 --grad_accum 2                         # tune for your VRAM
 ```
 
-The adapter is saved to `outputs/qlora-adapter`. For long runs over SSH, use `nohup python train.py > train.log 2>&1 &` or `tmux`.
+The adapter is saved to `outputs/lora-adapter` (`lora_weights.lora.h5` and `lora_config.json`). For long runs over SSH use `tmux` or `nohup python train.py > train.log 2>&1 &`.
 
 ## Inference
 
 ```bash
-python inference.py --prompt "### Human: What is QLoRA?### Assistant:"
+python inference.py --prompt "What is LoRA fine-tuning?"
 ```
+
+## Blackwell (compute capability 10.3) notes
+
+The official TensorFlow 2.21 wheels are not built with native kernels for compute capability 10.3. TensorFlow falls back to JIT-compiling PTX kernels, so:
+- The first step of the first run can take several minutes. `common.py` sets a large `CUDA_CACHE_MAXSIZE` so later runs reuse the cache.
+- If you get XLA / `ptxas` errors, run with `python train.py --no_jit` to disable XLA.
+- If TensorFlow does not see the GPU or fails with kernel errors, use NVIDIA's NGC TensorFlow container (`nvcr.io/nvidia/tensorflow`) or a TensorFlow build with CUDA 13 (`tensorflow-cuda13`, available from TensorFlow 2.22), which have native Blackwell Ultra support.

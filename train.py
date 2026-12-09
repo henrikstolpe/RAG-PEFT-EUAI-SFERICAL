@@ -1,117 +1,83 @@
-"""Minimal QLoRA fine-tuning: 4-bit quantized base model + LoRA adapters."""
+"""LoRA fine-tuning of Gemma 2 9B with Keras 3 (TensorFlow backend) and KerasHub."""
 import argparse
+import json
 import os
+import re
 
-import torch
+import common  # noqa: F401  (sets environment variables before keras is imported)
+
+import keras
+import keras_hub
 from datasets import load_dataset
-from huggingface_hub import login
-from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    BitsAndBytesConfig,
-    DataCollatorForLanguageModeling,
-    Trainer,
-    TrainingArguments,
-)
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct")
+    p.add_argument("--model", default=common.DEFAULT_MODEL, help="KerasHub preset or hf:// handle")
     p.add_argument("--dataset", default="timdettmers/openassistant-guanaco")
     p.add_argument("--text_column", default="text")
+    p.add_argument("--raw_text", action="store_true",
+                   help="Use the text column as is (skip conversion from '### Human/### Assistant' to the Gemma chat format)")
     p.add_argument("--max_samples", type=int, default=2000)
     p.add_argument("--max_length", type=int, default=512)
-    p.add_argument("--output_dir", default="outputs/qlora-adapter")
-    p.add_argument("--epochs", type=float, default=1.0)
-    p.add_argument("--batch_size", type=int, default=1)
-    p.add_argument("--grad_accum", type=int, default=16)
+    p.add_argument("--output_dir", default="outputs/lora-adapter")
+    p.add_argument("--epochs", type=int, default=1)
+    p.add_argument("--batch_size", type=int, default=4)
+    p.add_argument("--grad_accum", type=int, default=4)
     p.add_argument("--lr", type=float, default=2e-4)
-    p.add_argument("--lora_r", type=int, default=16)
-    p.add_argument("--lora_alpha", type=int, default=32)
-    p.add_argument("--lora_dropout", type=float, default=0.05)
-    p.add_argument("--push_to_hub", default=None, help="Optional HF repo id to push the adapter to")
+    p.add_argument("--lora_rank", type=int, default=16)
+    p.add_argument("--dtype", default="bfloat16")
+    p.add_argument("--no_jit", action="store_true", help="Disable XLA compilation (use if XLA/ptxas errors occur)")
     return p.parse_args()
+
+
+def to_gemma_chat(text):
+    """Convert '### Human: ... ### Assistant: ...' dialogs to Gemma's turn format."""
+    parts = re.split(r"###\s*(Human|Assistant):", text)
+    out = []
+    for role, content in zip(parts[1::2], parts[2::2]):
+        content = content.strip()
+        if content:
+            out.append(f"<start_of_turn>{'user' if role == 'Human' else 'model'}\n{content}<end_of_turn>\n")
+    return "".join(out) or text
 
 
 def main():
     args = parse_args()
-
-    if not torch.cuda.is_available():
-        raise SystemExit("QLoRA with bitsandbytes requires a CUDA GPU.")
-
+    common.require_gpu()
     token = os.environ.get("HF_TOKEN")
-    if token:
-        login(token=token)
-
-    tokenizer = AutoTokenizer.from_pretrained(args.model, token=token)
-    if tokenizer.pad_token is None:
-        tokenizer.pad_token = tokenizer.eos_token
-
-    bnb_config = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16,
-    )
-    model = AutoModelForCausalLM.from_pretrained(
-        args.model, quantization_config=bnb_config, device_map={"": 0}, token=token
-    )
-    model = prepare_model_for_kbit_training(model)  # also enables gradient checkpointing
-
-    lora_config = LoraConfig(
-        r=args.lora_r,
-        lora_alpha=args.lora_alpha,
-        lora_dropout=args.lora_dropout,
-        target_modules="all-linear",
-        bias="none",
-        task_type="CAUSAL_LM",
-    )
-    model = get_peft_model(model, lora_config)
-    model.print_trainable_parameters()
 
     dataset = load_dataset(args.dataset, split="train", token=token)
     dataset = dataset.shuffle(seed=42).select(range(min(args.max_samples, len(dataset))))
-    dataset = dataset.map(
-        lambda ex: tokenizer(ex[args.text_column], truncation=True, max_length=args.max_length),
-        remove_columns=dataset.column_names,
-    )
+    texts = [ex[args.text_column] for ex in dataset]
+    if not args.raw_text:
+        texts = [to_gemma_chat(t) for t in texts]
 
-    bf16 = torch.cuda.is_bf16_supported()
-    training_args = TrainingArguments(
-        output_dir=args.output_dir,
-        num_train_epochs=args.epochs,
-        per_device_train_batch_size=args.batch_size,
-        gradient_accumulation_steps=args.grad_accum,
+    model = keras_hub.models.GemmaCausalLM.from_preset(args.model, dtype=args.dtype)
+    model.preprocessor.sequence_length = args.max_length
+    model.backbone.enable_lora(rank=args.lora_rank)  # freezes the base weights, adds trainable adapters
+    model.summary()
+
+    optimizer = keras.optimizers.AdamW(
         learning_rate=args.lr,
-        lr_scheduler_type="cosine",
-        warmup_ratio=0.03,
-        optim="paged_adamw_8bit",
-        bf16=bf16,
-        fp16=not bf16,
-        logging_steps=10,
-        save_strategy="epoch",
-        report_to="none",
-        gradient_checkpointing=True,
-        gradient_checkpointing_kwargs={"use_reentrant": False},
-        push_to_hub=bool(args.push_to_hub),
-        hub_model_id=args.push_to_hub,
-        hub_token=token,
+        weight_decay=0.01,
+        gradient_accumulation_steps=args.grad_accum if args.grad_accum > 1 else None,
     )
-    trainer = Trainer(
-        model=model,
-        args=training_args,
-        train_dataset=dataset,
-        data_collator=DataCollatorForLanguageModeling(tokenizer, mlm=False),
+    optimizer.exclude_from_weight_decay(var_names=["bias", "scale"])
+    model.compile(
+        loss=keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+        optimizer=optimizer,
+        weighted_metrics=[keras.metrics.SparseCategoricalAccuracy()],
+        jit_compile=not args.no_jit,
     )
-    trainer.train()
+    model.fit(texts, epochs=args.epochs, batch_size=args.batch_size)
 
-    trainer.model.save_pretrained(args.output_dir)
-    tokenizer.save_pretrained(args.output_dir)
-    print(f"Adapter saved to {args.output_dir}")
-    if args.push_to_hub:
-        trainer.push_to_hub()
+    os.makedirs(args.output_dir, exist_ok=True)
+    model.backbone.save_lora_weights(os.path.join(args.output_dir, common.LORA_FILE))
+    with open(os.path.join(args.output_dir, common.CONFIG_FILE), "w") as f:
+        json.dump({"model": args.model, "lora_rank": args.lora_rank, "dtype": args.dtype,
+                   "max_length": args.max_length}, f, indent=2)
+    print(f"LoRA adapter saved to {args.output_dir}")
 
 
 if __name__ == "__main__":
