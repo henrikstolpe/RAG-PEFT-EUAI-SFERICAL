@@ -27,7 +27,7 @@ def parse_args():
     p.add_argument("--lr", type=float, default=2e-4)
     p.add_argument("--lora_rank", type=int, default=16)
     p.add_argument("--dtype", default="bfloat16")
-    p.add_argument("--no_jit", action="store_true", help="Disable XLA compilation (use if XLA/ptxas errors occur)")
+    p.add_argument("--no_jit", action="store_true", help="Disable jit compilation (debugging only, very slow)")
     return p.parse_args()
 
 

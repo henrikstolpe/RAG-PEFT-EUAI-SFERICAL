@@ -1,9 +1,10 @@
 # simplePEFT
 
-Small LoRA fine-tuning project using **TensorFlow** (Keras 3 with the TensorFlow backend) and KerasHub. It fine-tunes `Gemma 2 9B Instruct` on 2000 samples of `timdettmers/openassistant-guanaco`, converted to Gemma's chat format.
+Small LoRA fine-tuning project using **Keras 3 with the JAX backend** and KerasHub. It fine-tunes `Gemma 2 9B Instruct` on 2000 samples of `timdettmers/openassistant-guanaco`, converted to Gemma's chat format.
 
 Notes:
-- This is **LoRA, not QLoRA**. 4-bit NF4 quantization (bitsandbytes) only exists for PyTorch. The base model is kept frozen in bfloat16 (~18 GB) and only the small LoRA adapters are trained, which fits easily on a large GPU such as a B300.
+- **Why JAX and not TensorFlow:** the GB300 is a Grace (ARM64) system, and the TensorFlow packages on PyPI for Linux ARM64 are built without CUDA (tensorflow/tensorflow#121157), so TensorFlow cannot use the GPU there. The code is plain Keras 3, so only the backend differs (`KERAS_BACKEND=jax`, set in `common.py`).
+- This is **LoRA, not QLoRA**. 4-bit NF4 quantization (bitsandbytes) only exists for PyTorch. The base model is kept frozen in bfloat16 (~18 GB) and only the small LoRA adapters are trained, which fits easily on a large GPU such as a GB300.
 - LoRA is applied by KerasHub to the attention projection layers of the model.
 - Any KerasHub Gemma preset works via `--model` (e.g. `hf://google/gemma-2-2b-it` for a smaller test run).
 
@@ -11,23 +12,25 @@ Notes:
 
 | Requirement | Version / notes |
 |---|---|
-| OS | Linux x86_64 (e.g. Ubuntu 22.04 / 24.04) |
+| OS | Linux, x86_64 or aarch64 (tested target: aarch64 GB300 host) |
 | GPU | NVIDIA, compute capability 10.3 (Blackwell Ultra) |
-| NVIDIA driver | 575 or newer (needed for CUDA 12.9 / compute capability 10.3) |
-| Python | 3.11 or 3.12 |
+| NVIDIA driver | 580 or newer (needed for CUDA 13) |
+| Python | 3.11 (JAX 0.9.2 is the last release with Python 3.11 CUDA wheels for aarch64) or 3.12 |
 | Disk | ~40 GB free (model download ~18 GB plus packages) |
 | Internet | Hugging Face Hub access for the model and dataset |
 
-The CUDA toolkit does not need to be installed separately: `tensorflow[and-cuda]` installs the CUDA 12 libraries via pip. Only the NVIDIA driver is needed.
+The CUDA toolkit does not need to be installed separately: `jax[cuda13]` installs the CUDA 13 libraries via pip. Only the NVIDIA driver is needed.
 
 Python packages (pinned in [requirements.txt](requirements.txt)):
 
 | Package | Version |
 |---|---|
-| tensorflow[and-cuda] | 2.20.0 (2.21.0 has a bug where pip-installed CUDA libraries are not found, so no GPU is detected) |
+| jax[cuda13] | 0.9.2 |
 | keras | 3.16.0 |
 | keras-hub | 0.34.0 |
 | datasets | 4.8.5 |
+
+KerasHub also installs `tensorflow` and `tensorflow-text` (CPU only) for text preprocessing. This is expected; `common.py` hides the GPU from TensorFlow.
 
 ## Installation
 
@@ -38,18 +41,21 @@ sudo apt update
 sudo apt install -y git python3 python3-venv python3-pip
 ```
 
-Check the GPU driver and Python version:
+Check the GPU driver, architecture and Python version:
 
 ```bash
-nvidia-smi                                          # must list your GPU; driver >= 575
+nvidia-smi                                          # must list your GPU; driver >= 580
 nvidia-smi --query-gpu=name,compute_cap --format=csv   # compute_cap should show 10.3
+uname -m                                            # x86_64 or aarch64
 python3 --version                                   # must be 3.11 or 3.12
 ```
 
-### 2. Clone and create the virtual environment
+### 2. Clone and create a NEW virtual environment
+
+If you previously installed the TensorFlow version, delete the old environment first (`rm -rf .venv`) so no old CUDA 12 packages remain.
 
 ```bash
-git clone https://github.com/henrikstolpe/simpleFT.git
+git clone https://github.com/henrikstolpe/simpleFT.git   # or: cd simpleFT && git pull
 cd simpleFT
 python3 -m venv .venv
 source .venv/bin/activate
@@ -62,16 +68,16 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-pip picks the newest CUDA 12.x libraries allowed by TensorFlow (CUDA 12.9), which is what compute capability 10.3 needs. The download is several GB.
+The download is several GB.
 
 ### 4. Verify the installation
 
 ```bash
-python -c "import tensorflow as tf; print(tf.__version__, tf.config.list_physical_devices('GPU'))"
-python -c "import os; os.environ['KERAS_BACKEND']='tensorflow'; import keras, keras_hub; print(keras.__version__, keras.backend.backend(), keras_hub.__version__)"
+python -c "import jax; print(jax.__version__, jax.devices())"
+python -c "import os; os.environ['KERAS_BACKEND']='jax'; import keras, keras_hub; print(keras.__version__, keras.backend.backend(), keras_hub.__version__)"
 ```
 
-The first command must list at least one `PhysicalDevice(name='/physical_device:GPU:0', ...)`. The second should print `3.16.0 tensorflow 0.34.0`.
+The first command must print a CUDA device such as `[CudaDevice(id=0)]`, not `CpuDevice`. The second should print `3.16.0 jax 0.34.0`.
 
 ### 5. Hugging Face token and model access
 
@@ -103,31 +109,13 @@ python inference.py --prompt "What is LoRA fine-tuning?"
 
 ## Blackwell (compute capability 10.3) notes
 
-The official TensorFlow 2.20 wheels are not built with native kernels for compute capability 10.3. TensorFlow falls back to JIT-compiling PTX kernels, so:
-- The first step of the first run can take several minutes. `common.py` sets a large `CUDA_CACHE_MAXSIZE` so later runs reuse the cache.
-- If you get XLA / `ptxas` errors, run with `python train.py --no_jit` to disable XLA.
-- If TensorFlow does not see the GPU or fails with kernel errors, use NVIDIA's NGC TensorFlow container (`nvcr.io/nvidia/tensorflow`) or a TensorFlow build with CUDA 13 (`tensorflow-cuda13`, available from TensorFlow 2.22), which have native Blackwell Ultra support.
+- JAX 0.9.2 with CUDA 13 supports Blackwell Ultra, but the first training step compiles the model with XLA and can take several minutes.
+- JAX reserves about 75% of GPU memory by default. To change this: `export XLA_PYTHON_CLIENT_MEM_FRACTION=0.9`.
+- If out of memory, reduce `--batch_size` (and raise `--grad_accum`).
 
-## Troubleshooting: TensorFlow does not find the GPU
+## Troubleshooting: JAX does not find the GPU
 
-`nvidia-smi` works but `tf.config.list_physical_devices('GPU')` prints `[]`, with a warning like `Cannot dlopen some GPU libraries` / `Skipping registering GPU devices`: TensorFlow cannot find the pip-installed CUDA libraries. TensorFlow 2.21.0 has this bug (tensorflow/tensorflow#113541), which is why 2.20.0 is pinned. Fix:
-
-```bash
-git pull   # make sure requirements.txt pins tensorflow[and-cuda]==2.20.0
-pip uninstall -y tensorflow tensorflow-text
-pip install -r requirements.txt
-pip list | grep -i -E "^tensorflow"   # must show tensorflow 2.20.0 and tensorflow-text 2.20.1
-```
-
-If it still prints `[]`, point the dynamic linker at the pip-installed libraries (add to the end of `.venv/bin/activate` to make it permanent):
-
-```bash
-export LD_LIBRARY_PATH=$(python - <<'EOF'
-import glob, os, site
-sp = site.getsitepackages()[0]
-print(":".join(sorted(glob.glob(os.path.join(sp, "nvidia", "*", "lib")))))
-EOF
-):$LD_LIBRARY_PATH
-```
-
-To see the exact reason, run `TF_CPP_MIN_LOG_LEVEL=0 python -c "import tensorflow as tf; tf.config.list_physical_devices('GPU')"` and look for `dlopen` or `libcu...` errors.
+If `jax.devices()` prints only `CpuDevice`:
+- Check `pip list | grep -i jax`: it must list `jax-cuda13-plugin` and `jax-cuda13-pjrt` (version 0.9.2).
+- Check `nvidia-smi` shows driver 580 or newer.
+- Run `JAX_PLATFORMS=cuda python -c "import jax; print(jax.devices())"` to print the real error instead of silently falling back to CPU, and send it along.

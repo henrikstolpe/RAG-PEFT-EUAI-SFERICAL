@@ -1,13 +1,10 @@
-"""Shared setup: environment variables that must be set before TensorFlow/Keras are imported."""
+"""Shared setup: environment variables that must be set before Keras is imported."""
 import os
 
-os.environ.setdefault("KERAS_BACKEND", "tensorflow")
-os.environ.setdefault("TF_FORCE_GPU_ALLOW_GROWTH", "true")
-# Blackwell (compute capability 10.x) may JIT-compile PTX kernels; a big cache avoids repeating it every run.
-os.environ.setdefault("CUDA_CACHE_MAXSIZE", str(4 * 1024**3))
+os.environ.setdefault("KERAS_BACKEND", "jax")
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "1")
 
-import tensorflow as tf  # noqa: E402
+import jax  # noqa: E402
 
 DEFAULT_MODEL = "hf://google/gemma-2-9b-it"
 LORA_FILE = "lora_weights.lora.h5"
@@ -15,7 +12,14 @@ CONFIG_FILE = "lora_config.json"
 
 
 def require_gpu():
-    gpus = tf.config.list_physical_devices("GPU")
+    # KerasHub imports TensorFlow (CPU) for text preprocessing; keep it away from the GPU.
+    try:
+        import tensorflow as tf
+
+        tf.config.set_visible_devices([], "GPU")
+    except Exception:
+        pass
+    gpus = [d for d in jax.devices() if d.platform in ("gpu", "cuda")]
     if not gpus:
-        raise SystemExit("No GPU visible to TensorFlow. Check nvidia-smi and README verification step.")
+        raise SystemExit(f"No GPU visible to JAX (devices: {jax.devices()}). See README, 'Verify the installation'.")
     print(f"GPUs: {gpus}")
