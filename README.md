@@ -113,8 +113,10 @@ The official TensorFlow 2.20 wheels are not built with native kernels for comput
 `nvidia-smi` works but `tf.config.list_physical_devices('GPU')` prints `[]`, with a warning like `Cannot dlopen some GPU libraries` / `Skipping registering GPU devices`: TensorFlow cannot find the pip-installed CUDA libraries. TensorFlow 2.21.0 has this bug (tensorflow/tensorflow#113541), which is why 2.20.0 is pinned. Fix:
 
 ```bash
-pip uninstall -y tensorflow
+git pull   # make sure requirements.txt pins tensorflow[and-cuda]==2.20.0
+pip uninstall -y tensorflow tensorflow-text
 pip install -r requirements.txt
+pip list | grep -i -E "^tensorflow"   # must show tensorflow 2.20.0 and tensorflow-text 2.20.1
 ```
 
 If it still prints `[]`, point the dynamic linker at the pip-installed libraries (add to the end of `.venv/bin/activate` to make it permanent):
