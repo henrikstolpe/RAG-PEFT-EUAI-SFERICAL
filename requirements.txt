@@ -1,0 +1,7 @@
+torch>=2.3
+transformers>=4.44
+peft>=0.12
+bitsandbytes>=0.43
+datasets>=2.20
+accelerate>=0.33
+huggingface_hub>=0.24
