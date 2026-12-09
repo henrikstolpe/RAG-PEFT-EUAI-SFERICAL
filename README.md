@@ -81,7 +81,7 @@ Create a token (read access is enough) at https://huggingface.co/settings/tokens
 export HF_TOKEN="hf_..."      # only for the current shell; never commit your token
 ```
 
-or store it once outside the repo with `pip install -U "huggingface_hub[cli]" && huggingface-cli login`.
+or store it once outside the repo with `hf auth login` (the `hf` command is installed with the requirements).
 
 The default model `hf://google/gemma-2-9b-it` is downloaded from Hugging Face and converted by KerasHub on load. To use the official Keras checkpoints from Kaggle instead, set `KAGGLE_USERNAME` and `KAGGLE_KEY` (after accepting the license on Kaggle) and pass `--model gemma2_instruct_9b_en`.
 
