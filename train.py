@@ -1,4 +1,4 @@
-"""LoRA fine-tuning of Gemma 2 9B with Keras 3 (TensorFlow backend) and KerasHub."""
+"""LoRA fine-tuning of Gemma 2 9B with Keras 3 (JAX backend) and KerasHub."""
 import argparse
 import json
 import os
