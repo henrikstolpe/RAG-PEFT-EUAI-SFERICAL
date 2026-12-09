@@ -24,7 +24,7 @@ Python packages (pinned in [requirements.txt](requirements.txt)):
 
 | Package | Version |
 |---|---|
-| tensorflow[and-cuda] | 2.21.0 |
+| tensorflow[and-cuda] | 2.20.0 (2.21.0 has a bug where pip-installed CUDA libraries are not found, so no GPU is detected) |
 | keras | 3.16.0 |
 | keras-hub | 0.34.0 |
 | datasets | 4.8.5 |
@@ -103,7 +103,29 @@ python inference.py --prompt "What is LoRA fine-tuning?"
 
 ## Blackwell (compute capability 10.3) notes
 
-The official TensorFlow 2.21 wheels are not built with native kernels for compute capability 10.3. TensorFlow falls back to JIT-compiling PTX kernels, so:
+The official TensorFlow 2.20 wheels are not built with native kernels for compute capability 10.3. TensorFlow falls back to JIT-compiling PTX kernels, so:
 - The first step of the first run can take several minutes. `common.py` sets a large `CUDA_CACHE_MAXSIZE` so later runs reuse the cache.
 - If you get XLA / `ptxas` errors, run with `python train.py --no_jit` to disable XLA.
 - If TensorFlow does not see the GPU or fails with kernel errors, use NVIDIA's NGC TensorFlow container (`nvcr.io/nvidia/tensorflow`) or a TensorFlow build with CUDA 13 (`tensorflow-cuda13`, available from TensorFlow 2.22), which have native Blackwell Ultra support.
+
+## Troubleshooting: TensorFlow does not find the GPU
+
+`nvidia-smi` works but `tf.config.list_physical_devices('GPU')` prints `[]`, with a warning like `Cannot dlopen some GPU libraries` / `Skipping registering GPU devices`: TensorFlow cannot find the pip-installed CUDA libraries. TensorFlow 2.21.0 has this bug (tensorflow/tensorflow#113541), which is why 2.20.0 is pinned. Fix:
+
+```bash
+pip uninstall -y tensorflow
+pip install -r requirements.txt
+```
+
+If it still prints `[]`, point the dynamic linker at the pip-installed libraries (add to the end of `.venv/bin/activate` to make it permanent):
+
+```bash
+export LD_LIBRARY_PATH=$(python - <<'EOF'
+import glob, os, site
+sp = site.getsitepackages()[0]
+print(":".join(sorted(glob.glob(os.path.join(sp, "nvidia", "*", "lib")))))
+EOF
+):$LD_LIBRARY_PATH
+```
+
+To see the exact reason, run `TF_CPP_MIN_LOG_LEVEL=0 python -c "import tensorflow as tf; tf.config.list_physical_devices('GPU')"` and look for `dlopen` or `libcu...` errors.
