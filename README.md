@@ -28,6 +28,7 @@ Python packages (pinned in [requirements.txt](requirements.txt)):
 | jax[cuda13] | 0.9.2 |
 | keras | 3.16.0 |
 | keras-hub | 0.34.0 |
+| safetensors | 0.8.0 (needed by KerasHub to load `hf://` checkpoints) |
 | datasets | 4.8.5 |
 
 KerasHub also installs `tensorflow` and `tensorflow-text` (CPU only) for text preprocessing. This is expected; `common.py` hides the GPU from TensorFlow.
