@@ -104,9 +104,11 @@ python train.py --log_steps 1                                         # log ever
 Training uses a custom JAX loop (AdamW, linear warmup + cosine learning-rate decay, gradient clipping) and prints one line every `--log_steps` optimizer steps (default 5), averaged over those steps:
 
 ```
-step 5/125 | epoch 0.04 | loss 1.9312 | grad_norm 0.412 | lr 1.33e-04 | entropy 2.104 | acc 0.512 | 8.3s/step | elapsed 0.7m
+step 5/125 | epoch 0.04 | loss 1.9312 | grad_norm 0.412 | lr 1.33e-04 | entropy 2.104 | acc 0.512 | 21,500 tok/s (real 9,800) | 3.05s/step | elapsed 0.7m
 ```
+(example output; the numbers are illustrative)
 
+- `tok/s`: training throughput over the last log window, counting every token the GPU processes, including padding (sequences are padded to `--max_length`). `real` counts only non-padding tokens. The first step (XLA compilation) is excluded and reported separately as `First step done in ...s`.
 - `loss`: next-token cross-entropy on the training tokens.
 - `grad_norm`: global gradient norm before clipping (clipped to `--max_grad_norm`, default 1.0).
 - `lr`: current learning rate (`--lr` is the peak, `--warmup_ratio` sets the warmup).

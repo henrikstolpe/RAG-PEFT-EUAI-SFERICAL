@@ -143,7 +143,8 @@ def main():
 
     rng = np.random.default_rng(args.seed)
     step, window_stats, window_gnorm, window_n = 0, 0.0, 0.0, 0
-    t0 = time.time()
+    t_start = time.time()
+    t_window, timed_steps, tokens_all, tokens_real = t_start, 0, 0, 0
     for epoch in range(args.epochs):
         order = rng.permutation(len(texts))
         for s in range(steps_per_epoch):
@@ -152,22 +153,37 @@ def main():
                 idx = order[(s * micro_per_step + m) * args.batch_size:][: args.batch_size]
                 x, y, sw = model.preprocessor([texts[i] for i in idx])
                 x = {k: np.asarray(v) for k, v in x.items()}
-                grads, stats = grad_step(trainable, non_trainable, x, np.asarray(y), np.asarray(sw, dtype="float32"))
+                sw = np.asarray(sw, dtype="float32")
+                tokens_all += sw.size
+                tokens_real += int(sw.sum())
+                grads, stats = grad_step(trainable, non_trainable, x, np.asarray(y), sw)
                 grad_sum = grads if grad_sum is None else add_grads(grad_sum, grads)
                 window_stats = window_stats + stats
             trainable, opt_vars, grad_norm = apply_step(trainable, opt_vars, grad_sum, float(micro_per_step))
             window_gnorm = window_gnorm + grad_norm
             window_n += 1
+            timed_steps += 1
             step += 1
+
+            if step == 1:
+                # The first step includes XLA compilation; exclude it from the throughput numbers.
+                grad_norm.block_until_ready()
+                print(f"First step done in {time.time() - t_start:.0f}s (includes compilation)", flush=True)
+                t_window, timed_steps, tokens_all, tokens_real = time.time(), 0, 0, 0
 
             if step % args.log_steps == 0 or step == total_steps:
                 loss, entropy, acc = (np.asarray(window_stats) / (window_n * micro_per_step)).tolist()
-                lr = float(schedule(step - 1))
-                elapsed = time.time() - t0
+                gnorm = float(window_gnorm) / window_n  # also synchronizes with the GPU
+                dt = time.time() - t_window
+                if timed_steps:
+                    speed = (f"{tokens_all / dt:,.0f} tok/s (real {tokens_real / dt:,.0f}) | {dt / timed_steps:.2f}s/step")
+                else:
+                    speed = "tok/s n/a (compiling)"
                 print(f"step {step}/{total_steps} | epoch {step / steps_per_epoch:.2f} | loss {loss:.4f} | "
-                      f"grad_norm {float(window_gnorm) / window_n:.3f} | lr {lr:.2e} | entropy {entropy:.3f} | "
-                      f"acc {acc:.3f} | {elapsed / step:.1f}s/step | elapsed {elapsed / 60:.1f}m", flush=True)
+                      f"grad_norm {gnorm:.3f} | lr {float(schedule(step - 1)):.2e} | entropy {entropy:.3f} | "
+                      f"acc {acc:.3f} | {speed} | elapsed {(time.time() - t_start) / 60:.1f}m", flush=True)
                 window_stats, window_gnorm, window_n = 0.0, 0.0, 0
+                t_window, timed_steps, tokens_all, tokens_real = time.time(), 0, 0, 0
 
     for var, value in zip(model.trainable_variables, trainable):
         var.assign(value)
