@@ -7,3 +7,5 @@ outputs/
 wandb/
 *.safetensors
 *.bin
+data/processed/
+data/smoke/

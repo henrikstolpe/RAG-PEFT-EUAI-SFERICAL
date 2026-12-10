@@ -5,11 +5,12 @@ os.environ.setdefault("KERAS_BACKEND", "jax")
 # Quiet logging: 3 hides XLA/TensorFlow C++ errors such as the cuda_timer "Delay kernel timed out" messages.
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+os.environ.setdefault("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.92")  # JAX preallocates this share of GPU memory
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 import jax  # noqa: E402
 
-DEFAULT_MODEL = "hf://google/gemma-2-9b-it"
+DEFAULT_MODEL = "hf://google/gemma-2-27b-it"
 LORA_FILE = "lora_weights.lora.h5"
 CONFIG_FILE = "lora_config.json"
 
