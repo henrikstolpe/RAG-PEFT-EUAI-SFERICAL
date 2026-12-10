@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 import common  # noqa: F401  (sets environment variables before keras is imported)
@@ -73,10 +74,13 @@ def append_jsonl(path, rows):
 
 def batched_generate(model, prompts, batch_size, max_length, stop_ids):
     """Yield (start, outputs) per batch. Batches are padded to a fixed size so XLA compiles only once."""
+    print("  generating the first batch (includes XLA compilation, can take 10+ minutes for a 27B model)...", flush=True)
     for start in range(0, len(prompts), batch_size):
+        t0 = time.time()
         batch = prompts[start:start + batch_size]
         padded = batch + [batch[-1]] * (batch_size - len(batch))
         outs = model.generate(padded, max_length=max_length, stop_token_ids=stop_ids, strip_prompt=True)
+        print(f"  batch of {len(batch)} took {time.time() - t0:.0f}s", flush=True)
         yield start, outs[:len(batch)]
 
 
