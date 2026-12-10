@@ -3,3 +3,4 @@ safetensors==0.8.0
 keras==3.16.0
 keras-hub==0.34.0
 datasets==4.8.5
+fastembed==0.9.1

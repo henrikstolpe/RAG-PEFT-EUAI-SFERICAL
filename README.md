@@ -43,6 +43,7 @@ Python packages (pinned in [requirements.txt](requirements.txt)):
 | keras-hub | 0.34.0 |
 | safetensors | 0.8.0 (needed by KerasHub to load `hf://` checkpoints) |
 | datasets | 4.8.5 |
+| fastembed | 0.9.1 (CPU embeddings and re-ranking for the RAG component, via ONNX; no PyTorch) |
 
 KerasHub also installs `tensorflow` and `tensorflow-text` (CPU only) for text preprocessing. This is expected; `common.py` hides the GPU from TensorFlow. (TensorFlow itself cannot use the GPU on Linux ARM64, which is why the Keras backend is JAX.)
 
@@ -170,6 +171,33 @@ python inference.py --adapter outputs/euaiact-lora/epoch-2 --interactive
 ```
 
 `--compare` prints the answer of the base model and of the base model with the adapter, so you can see what was learned.
+
+## RAG: answer from the retrieved text instead of from memory ([rag.py](rag.py))
+
+Retrieval-augmented answering gives the most reliable, citable answers: the model reads the actual provisions when it answers. It works with the base model, and optionally with the trained adapter (`--adapter`). It reuses the chunks from `prepare_data.py` and the synthetic questions from `generate_data.py` (only their **questions** are used as search keys; the model-written answers are never shown to the model, so an error there cannot leak into an answer).
+
+Pipeline:
+
+1. **Query expansion** (`ask`): the LLM writes 3 rephrasings using the Act's terminology plus a short hypothetical answer; all are searched (`--no_expand` to skip).
+2. **Hybrid search**: BM25 (keywords such as "Article 50", "serious incident") and dense embeddings (`BAAI/bge-base-en-v1.5`), each over the Act's passages and over the synthetic questions, which point to the chunk they came from. A user question is often closer to a similar question than to a legal paragraph.
+3. **Named provisions**: "Article 5", "Recital 26" or "Annex III" in the question are looked up directly.
+4. **Fusion and re-ranking**: reciprocal-rank fusion, then a cross-encoder (`BAAI/bge-reranker-base`) re-ranks the best 20 candidates.
+5. **Context assembly**: the top 5 provisions plus neighbouring parts of long articles, with chapter/section headers, in document order (about 2800 words at most).
+6. **Answer with checks**: the model must cite provisions and quote exactly; the script warns about cited provisions that were not retrieved and quotes that are not verbatim in the retrieved text.
+
+Embeddings and re-ranking run on the CPU (ONNX via fastembed), so retrieval works without the GPU. The models (about 0.5-1.5 GB) are downloaded on first use to `.cache/fastembed`.
+
+```bash
+python rag.py build                                  # embed the passages and the synthetic questions (a few minutes)
+python rag.py eval --ablate                          # measure retrieval quality, see below
+python rag.py search "Which AI practices are banned?"  # retrieval only, shows the provisions found
+python rag.py ask "A company wants to use emotion recognition on its employees. Is that allowed?"
+python rag.py ask "..." --adapter outputs/euaiact-lora --interactive   # with the fine-tuned adapter, keep asking
+```
+
+Run `python rag.py build` again whenever `chunks.jsonl` or `synthetic_qa.jsonl` change.
+
+**Measuring and tuning retrieval.** `python rag.py eval --ablate` takes held-out synthetic questions, removes each from the question index while it is tested, and reports how often a correct provision is in the top 1/3/5/10 (hit@k) for BM25 only, dense only, hybrid, hybrid with the question index, and the full pipeline with re-ranking. Use it to tune `--question_weight` (try 0, 0.5, 1.0), `--question_top`, `--candidates` and `--top_k`. The synthetic questions come from the same model that wrote the index, so real user questions will do somewhat worse than these numbers; write 20-30 of your own questions with the expected articles to check this.
 
 ## Limits (please read)
 

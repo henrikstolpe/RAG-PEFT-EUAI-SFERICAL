@@ -9,3 +9,5 @@ wandb/
 *.bin
 data/processed/
 data/smoke/
+.cache/
+data/rag_index/
