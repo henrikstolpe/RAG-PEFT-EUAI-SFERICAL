@@ -98,7 +98,22 @@ The default model `hf://google/gemma-2-9b-it` is downloaded from Hugging Face an
 python train.py
 python train.py --model hf://google/gemma-2-2b-it --max_samples 500   # quicker/smaller test run
 python train.py --batch_size 8 --grad_accum 2                         # tune for your VRAM
+python train.py --log_steps 1                                         # log every optimizer step
 ```
+
+Training uses a custom JAX loop (AdamW, linear warmup + cosine learning-rate decay, gradient clipping) and prints one line every `--log_steps` optimizer steps (default 5), averaged over those steps:
+
+```
+step 5/125 | epoch 0.04 | loss 1.9312 | grad_norm 0.412 | lr 1.33e-04 | entropy 2.104 | acc 0.512 | 8.3s/step | elapsed 0.7m
+```
+
+- `loss`: next-token cross-entropy on the training tokens.
+- `grad_norm`: global gradient norm before clipping (clipped to `--max_grad_norm`, default 1.0).
+- `lr`: current learning rate (`--lr` is the peak, `--warmup_ratio` sets the warmup).
+- `entropy`: mean entropy of the model's predicted next-token distribution, in nats.
+- `acc`: next-token accuracy. `epoch` is fractional.
+
+XLA/TensorFlow C++ logging is suppressed (`TF_CPP_MIN_LOG_LEVEL=3` in `common.py`). To see it again, run `TF_CPP_MIN_LOG_LEVEL=0 python train.py`.
 
 The adapter is saved to `outputs/lora-adapter` (`lora_weights.lora.h5` and `lora_config.json`). For long runs over SSH use `tmux` or `nohup python train.py > train.log 2>&1 &`.
 

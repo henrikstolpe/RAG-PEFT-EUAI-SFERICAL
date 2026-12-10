@@ -2,7 +2,10 @@
 import os
 
 os.environ.setdefault("KERAS_BACKEND", "jax")
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "1")
+# Quiet logging: 3 hides XLA/TensorFlow C++ errors such as the cuda_timer "Delay kernel timed out" messages.
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 import jax  # noqa: E402
 
