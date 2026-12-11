@@ -153,6 +153,20 @@ A refused question prints that the retrieved provisions do not contain the answe
 
 ## How it works
 
+### Diagrams
+
+Architecture:
+
+![Architecture](docs/architecture.svg)
+
+Training pipeline (`run_gate_pipeline.py`):
+
+![Training pipeline](docs/training_pipeline.svg)
+
+Command-line chat (`rag.py ask --interactive`):
+
+![Command-line chat flow](docs/cli_chat_flow.svg)
+
 ### Retrieval ([rag.py](rag.py))
 
 1. **Query expansion** (`ask`): the LLM writes 3 rephrasings with the Act's terminology and a short hypothetical answer; all are searched (`--no_expand` to skip).
@@ -220,6 +234,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 | `gate.py`, `build_gate_data.py`, `train_gate.py` | the answerability gate |
 | `eval_rag.py`, `data/eval/` | retrieval and leakage evaluation |
 | `benchmark.py` | GPU speed comparison |
+| `docs/` | SVG diagrams: architecture, training pipeline, command-line chat flow |
 | `common.py` | environment settings shared by all GPU scripts (JAX backend, quiet logs, memory fraction) |
 | `train.py`, `inference.py` | optional fine-tuning experiment, not used by the RAG system (below) |
 

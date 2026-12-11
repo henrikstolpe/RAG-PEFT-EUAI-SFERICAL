@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="930" viewBox="0 0 1240 930" font-family="system-ui, 'Segoe UI', Roboto, Arial, sans-serif" role="img">
+<title>architecture.svg</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5f6368"/></marker></defs>
+<rect width="1240" height="930" fill="#ffffff"/>
+<text x="30" y="38" font-size="22" font-weight="700" fill="#1c2026" text-anchor="start">Architecture</text>
+<text x="30" y="62" font-size="13.5" font-weight="400" fill="#5f6368" text-anchor="start">Interfaces, the query pipeline, the models it uses, the stored data, and the offline pipeline that produces that data.</text>
+<rect x="30" y="80" width="22" height="14" rx="3" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.4"/>
+<text x="60" y="92" font-size="12.5" font-weight="400" fill="#5f6368" text-anchor="start">CPU</text>
+<rect x="220" y="80" width="22" height="14" rx="3" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.4"/>
+<text x="250" y="92" font-size="12.5" font-weight="400" fill="#5f6368" text-anchor="start">GPU</text>
+<rect x="410" y="80" width="22" height="14" rx="3" fill="#fff8e1" stroke="#b26a00" stroke-width="1.4"/>
+<text x="440" y="92" font-size="12.5" font-weight="400" fill="#5f6368" text-anchor="start">stored data</text>
+<rect x="600" y="80" width="22" height="14" rx="3" fill="#f3e8fd" stroke="#7b3fb0" stroke-width="1.4"/>
+<text x="630" y="92" font-size="12.5" font-weight="400" fill="#5f6368" text-anchor="start">replaceable</text>
+<rect x="24" y="104" width="1192" height="100" rx="12" fill="#fafafa" stroke="#dadce0" stroke-width="1.2"/>
+<text x="40" y="124" font-size="13" font-weight="700" fill="#5f6368" text-anchor="start">INTERFACES</text>
+<rect x="50" y="126" width="350" height="66" rx="10" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.6"/>
+<text x="225.0" y="156.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Command-line chat</text>
+<text x="225.0" y="174.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">rag.py ask [--interactive]</text>
+<rect x="445" y="126" width="350" height="66" rx="10" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.6"/>
+<text x="620.0" y="148.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Web chat</text>
+<text x="620.0" y="166.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">chat_server.py + web/chat.html</text>
+<text x="620.0" y="182.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">(follow-up memory)</text>
+<rect x="840" y="126" width="350" height="66" rx="10" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.6"/>
+<text x="1015.0" y="156.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Evaluation</text>
+<text x="1015.0" y="174.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">run_gate_eval.py / eval_rag.py (data/eval)</text>
+<rect x="24" y="224" width="1192" height="120" rx="12" fill="#fafafa" stroke="#dadce0" stroke-width="1.2"/>
+<text x="40" y="244" font-size="13" font-weight="700" fill="#5f6368" text-anchor="start">QUERY PIPELINE  (rag.ask_once)</text>
+<rect x="50" y="252" width="255" height="72" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="177.5" y="285.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">1  Query expansion</text>
+<text x="177.5" y="303.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">rephrase + hypothetical answer</text>
+<rect x="345" y="252" width="255" height="72" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="472.5" y="285.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">2  Retrieval</text>
+<text x="472.5" y="303.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">hybrid search + re-ranking</text>
+<rect x="640" y="252" width="255" height="72" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="767.5" y="285.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">3  Answerability gate</text>
+<text x="767.5" y="303.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">can these provisions answer it?</text>
+<rect x="935" y="252" width="255" height="72" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="1062.5" y="285.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">4  Answer + citation check</text>
+<text x="1062.5" y="303.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">cite, quote, verify</text>
+<path d="M 305,288 L 345,288" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 600,288 L 640,288" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 895,288 L 935,288" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 250,192 L 250,224" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 592,192 L 592,224" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 940,192 L 940,224" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="24" y="364" width="1192" height="150" rx="12" fill="#fafafa" stroke="#dadce0" stroke-width="1.2"/>
+<text x="40" y="384" font-size="13" font-weight="700" fill="#5f6368" text-anchor="start">MODELS</text>
+<rect x="50" y="390" width="330" height="100" rx="10" fill="#f3e8fd" stroke="#7b3fb0" stroke-width="1.6"/>
+<text x="215.0" y="427.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Answering LLM</text>
+<text x="215.0" y="445.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Gemma 2 27B Instruct, untuned</text>
+<text x="215.0" y="463.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">via make_llm(): swap in a vLLM client</text>
+<text x="370" y="407" font-size="12" font-weight="600" fill="#7b3fb0" text-anchor="end">GPU</text>
+<rect x="410" y="390" width="330" height="100" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="575.0" y="427.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Retrieval models</text>
+<text x="575.0" y="445.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">bge-base-en-v1.5 embeddings</text>
+<text x="575.0" y="463.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">bge-reranker-base cross-encoder (ONNX)</text>
+<text x="730" y="407" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU</text>
+<rect x="770" y="390" width="420" height="100" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="980.0" y="427.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Gate model</text>
+<text x="980.0" y="445.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Gemma 2 9B Instruct + LoRA adapter trained here</text>
+<text x="980.0" y="463.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">(or the training-free re-ranker score)</text>
+<text x="1180" y="407" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">GPU</text>
+<path d="M 130,324 L 130,390" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 520,324 L 520,360 L 575,360 L 575,390" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 768,324 L 768,345 L 950,345 L 950,390" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 1060,324 L 1060,336 L 30,336 L 30,440 L 50,440" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="700" y="330" font-size="12.5" font-weight="600" fill="#5f6368" text-anchor="middle">also the answering LLM</text>
+<rect x="24" y="534" width="1192" height="170" rx="12" fill="#fafafa" stroke="#dadce0" stroke-width="1.2"/>
+<text x="40" y="554" font-size="13" font-weight="700" fill="#5f6368" text-anchor="start">STORED DATA</text>
+<rect x="50" y="560" width="230" height="120" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="165.0" y="593.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Act + chunks</text>
+<text x="165.0" y="611.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">data/euaiact.txt</text>
+<text x="165.0" y="627.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">data/processed/chunks.jsonl</text>
+<text x="165.0" y="643.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">180 recitals, 113 articles,</text>
+<text x="165.0" y="659.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">13 annexes</text>
+<rect x="300" y="560" width="250" height="120" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="425.0" y="593.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">RAG index</text>
+<text x="425.0" y="611.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">data/rag_index/</text>
+<text x="425.0" y="627.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">passage + question embeddings</text>
+<text x="425.0" y="643.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">synthetic questions point to</text>
+<text x="425.0" y="659.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">their source provision</text>
+<rect x="570" y="560" width="320" height="120" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="730.0" y="601.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Gate adapter + threshold</text>
+<text x="730.0" y="619.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">outputs/gate-lora/</text>
+<text x="730.0" y="635.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">data/processed/gate_calibration.json</text>
+<text x="730.0" y="651.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">gate_train/val.jsonl</text>
+<rect x="910" y="560" width="280" height="120" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="1050.0" y="593.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Generated + test data</text>
+<text x="1050.0" y="611.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">synthetic_qa, oos_questions,</text>
+<text x="1050.0" y="627.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">replay (data/processed/)</text>
+<text x="1050.0" y="643.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">data/eval: hand-written</text>
+<text x="1050.0" y="659.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">test questions</text>
+<path d="M 575,490 L 575,560" fill="none" stroke="#5f6368" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<path d="M 980,490 L 740,560" fill="none" stroke="#5f6368" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<rect x="24" y="724" width="1192" height="190" rx="12" fill="#fafafa" stroke="#dadce0" stroke-width="1.2"/>
+<text x="40" y="744" font-size="13" font-weight="700" fill="#5f6368" text-anchor="start">OFFLINE PIPELINE  (run_gate_pipeline.py: produces the stored data and trains the gate)</text>
+<rect x="50" y="756" width="168" height="54" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="134.0" y="788.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">prepare_data</text>
+<rect x="244" y="756" width="168" height="54" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="328.0" y="788.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">generate_data</text>
+<path d="M 218,783 L 244,783" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="438" y="756" width="168" height="54" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="522.0" y="788.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">rag.py build</text>
+<path d="M 412,783 L 438,783" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="632" y="756" width="168" height="54" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="716.0" y="788.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">build_gate_data</text>
+<path d="M 606,783 L 632,783" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="826" y="756" width="168" height="54" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="910.0" y="788.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">train_gate</text>
+<path d="M 800,783 L 826,783" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="1020" y="756" width="168" height="54" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="1104.0" y="788.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">gate.py calibrate</text>
+<path d="M 994,783 L 1020,783" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="50" y="842" font-size="13" font-weight="400" fill="#5f6368" text-anchor="start" font-style="italic">writes: chunks → synthetic questions (27B) → index → gate data → adapter → threshold</text>
+<path d="M 134,756 L 134,710 L 170,710 L 170,680" fill="none" stroke="#5f6368" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<path d="M 1100,756 L 1100,730 L 1045,730 L 1045,680" fill="none" stroke="#5f6368" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<rect x="50" y="856" width="1140" height="44" rx="10" fill="#ffffff" stroke="#5f6368" stroke-width="1.6"/>
+<text x="620.0" y="882.5" font-size="13" font-weight="700" fill="#1c2026" text-anchor="middle">Runtime: JAX + Keras 3 + KerasHub on the GPU (CUDA 13, driver ≥ 580) · fastembed / ONNX on the CPU</text>
+</svg>

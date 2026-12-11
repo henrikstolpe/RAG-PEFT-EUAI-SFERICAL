@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1302" viewBox="0 0 1180 1302" font-family="system-ui, 'Segoe UI', Roboto, Arial, sans-serif" role="img">
+<title>training_pipeline.svg</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5f6368"/></marker></defs>
+<rect width="1180" height="1302" fill="#ffffff"/>
+<text x="30" y="38" font-size="22" font-weight="700" fill="#1c2026" text-anchor="start">Training pipeline: python run_gate_pipeline.py</text>
+<text x="30" y="62" font-size="13.5" font-weight="400" fill="#5f6368" text-anchor="start">Seven steps from the Act's text to a trained and calibrated Gemma answerability gate. Finished steps are skipped on a re-run.</text>
+<rect x="30" y="80" width="22" height="14" rx="3" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.4"/>
+<text x="60" y="92" font-size="12.5" font-weight="400" fill="#5f6368" text-anchor="start">CPU step</text>
+<rect x="220" y="80" width="22" height="14" rx="3" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.4"/>
+<text x="250" y="92" font-size="12.5" font-weight="400" fill="#5f6368" text-anchor="start">GPU step</text>
+<rect x="410" y="80" width="22" height="14" rx="3" fill="#fff8e1" stroke="#b26a00" stroke-width="1.4"/>
+<text x="440" y="92" font-size="12.5" font-weight="400" fill="#5f6368" text-anchor="start">files written</text>
+<rect x="80" y="112" width="420" height="46" rx="10" fill="#ffffff" stroke="#5f6368" stroke-width="1.6"/>
+<text x="290.0" y="132.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/euaiact.txt</text>
+<text x="290.0" y="150.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Official Journal text of Regulation (EU) 2024/1689</text>
+<path d="M 290,158 L 290,178" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="178" width="520" height="108" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="290.0" y="219.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">1  prepare_data.py</text>
+<text x="290.0" y="238.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Parse the Act: drop page headers and footnotes,</text>
+<text x="290.0" y="256.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">split into 180 recitals, 113 articles, 13 annexes</text>
+<text x="540" y="195" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · seconds</text>
+<rect x="660" y="196.0" width="490" height="72" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="905.0" y="219.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/</text>
+<text x="905.0" y="237.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">chunks.jsonl (357 chunks) · qa_units.jsonl</text>
+<text x="905.0" y="255.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">docs.jsonl · template.jsonl</text>
+<path d="M 550,232.0 L 660,232.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 290,286 L 290,320" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="320" width="520" height="108" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="290.0" y="352.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">2  generate_data.py</text>
+<text x="290.0" y="371.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">The untuned Gemma 2 27B writes questions about every</text>
+<text x="290.0" y="389.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">part of the Act (3 styles), out-of-scope questions,</text>
+<text x="290.0" y="407.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">and collects general prompts (replay)</text>
+<text x="540" y="337" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">GPU · hours · resumable</text>
+<rect x="660" y="329.0" width="490" height="90" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="905.0" y="352.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/</text>
+<text x="905.0" y="370.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">synthetic_qa.jsonl · oos_questions.jsonl</text>
+<text x="905.0" y="388.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">replay.jsonl · general_human_val.jsonl</text>
+<text x="905.0" y="406.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">stage markers .qa_done / .replay_done / .oos_done</text>
+<path d="M 550,374.0 L 660,374.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 290,428 L 290,462" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="462" width="520" height="108" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="290.0" y="503.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">3  rag.py build</text>
+<text x="290.0" y="522.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Embed the passages and the synthetic questions</text>
+<text x="290.0" y="540.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">(BAAI/bge-base-en-v1.5, ONNX on the CPU)</text>
+<text x="540" y="479" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · minutes</text>
+<rect x="660" y="480.0" width="490" height="72" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="905.0" y="503.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/rag_index/</text>
+<text x="905.0" y="521.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">embeddings.npz · meta.json</text>
+<text x="905.0" y="539.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">each question keeps its source provision and answer</text>
+<path d="M 550,516.0 L 660,516.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 290,570 L 290,604" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="604" width="520" height="128" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="290.0" y="637.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">4  build_gate_data.py</text>
+<text x="290.0" y="656.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Retrieve contexts with the real pipeline. Yes = source</text>
+<text x="290.0" y="674.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">provision in context. No = source removed (hard negative),</text>
+<text x="290.0" y="692.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">out-of-scope, general. Validation = unseen provisions;</text>
+<text x="290.0" y="710.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">near-duplicates of data/eval are dropped</text>
+<text x="540" y="621" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · 10-30 min</text>
+<rect x="660" y="632.0" width="490" height="72" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="905.0" y="655.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/</text>
+<text x="905.0" y="673.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">gate_train.jsonl (up to ~3,900 examples)</text>
+<text x="905.0" y="691.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">gate_val.jsonl (~300 examples, with re-ranker scores)</text>
+<path d="M 550,668.0 L 660,668.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 290,732 L 290,766" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="766" width="520" height="108" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="290.0" y="807.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">5  gate.py calibrate --gate reranker</text>
+<text x="290.0" y="826.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Pick the threshold of the free re-ranker gate on</text>
+<text x="290.0" y="844.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">gate_val.jsonl (baseline for comparison)</text>
+<text x="540" y="783" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · seconds</text>
+<rect x="660" y="785.0" width="490" height="70" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="905.0" y="816.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/gate_calibration.json</text>
+<text x="905.0" y="834.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">reranker threshold</text>
+<path d="M 550,820.0 L 660,820.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 290,874 L 290,908" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="908" width="520" height="108" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="290.0" y="940.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">6  train_gate.py</text>
+<text x="290.0" y="959.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">LoRA adapter (rank 16, float32) on Gemma 2 9B Instruct.</text>
+<text x="290.0" y="977.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">The model answers Yes / No; the loss is on that</text>
+<text x="290.0" y="995.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">single token. 2 epochs on gate_train.jsonl</text>
+<text x="540" y="925" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">GPU · 9B model</text>
+<rect x="660" y="926.0" width="490" height="72" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="905.0" y="949.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">outputs/gate-lora/</text>
+<text x="905.0" y="967.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">epoch-1/ · epoch-2/ · final adapter</text>
+<text x="905.0" y="985.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">(lora_weights.lora.h5 + lora_config.json)</text>
+<path d="M 550,962.0 L 660,962.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 290,1016 L 290,1050" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="1050" width="520" height="108" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
+<text x="290.0" y="1091.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">7  gate.py calibrate --gate gemma</text>
+<text x="290.0" y="1110.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Score gate_val.jsonl with the adapter (logit Yes −</text>
+<text x="290.0" y="1128.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">logit No), pick the threshold, report AUROC</text>
+<text x="540" y="1067" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">GPU · minutes</text>
+<rect x="660" y="1069.0" width="490" height="70" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
+<text x="905.0" y="1100.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/gate_calibration.json</text>
+<text x="905.0" y="1118.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">gemma threshold + AUROC</text>
+<path d="M 550,1104.0 L 660,1104.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="30" y="1198" width="520" height="78" rx="10" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.6"/>
+<text x="290.0" y="1224.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">Then: python run_gate_eval.py</text>
+<text x="290.0" y="1243.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Retrieval accuracy, gate quality, leakage with the gate</text>
+<text x="290.0" y="1261.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">→ five values (see the README)</text>
+<rect x="660" y="1198" width="490" height="78" rx="10" fill="#ffffff" stroke="#5f6368" stroke-width="1.6"/>
+<text x="905.0" y="1224.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Re-running</text>
+<text x="905.0" y="1242.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Steps whose output is up to date are skipped; new upstream</text>
+<text x="905.0" y="1260.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">data invalidates the later steps. --dry_run shows the plan</text>
+</svg>
