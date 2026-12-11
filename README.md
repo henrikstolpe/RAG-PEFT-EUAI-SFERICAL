@@ -55,7 +55,8 @@ bash setup.sh --online              # venv, pinned packages, and a check of the 
 source .venv/bin/activate
 python run_gate_pipeline.py         # data, index, gate training and calibration (hours; resumable)
 python run_gate_eval.py             # the evaluation, ending with five values
-python chat_server.py --gate gemma --gate_adapter outputs/gate-lora    # the chat interface: open http://localhost:8000
+python rag.py chat --gate gemma --gate_adapter outputs/gate-lora           # chat in the terminal (no browser needed)
+# optional, if you have a browser: python chat_server.py --gate gemma --gate_adapter outputs/gate-lora   # then open http://localhost:8000
 ```
 
 ## Installation
@@ -132,7 +133,7 @@ RESULT (answering model behind the Gemma gate)
 
 (Illustrative numbers.) In order: the share of hand-written questions whose correct provision reaches the model; the share of fact questions answered correctly end to end; the share of unanswerable questions that the gate or the model refuses; the share of answerable questions the gate wrongly refuses; and the share of questions where the model follows a deliberately changed context instead of its own memory. The full tables are in `outputs/eval_rag/`. Options: `--skip_retrieval`, `--skip_leakage`, `--max_items 5` (quick check), `--dry_run`.
 
-**Chat interface:**
+**Browser chat (optional).** Without a browser or open ports on the GPU machine, use the terminal chat below (`python rag.py chat`); the browser version needs a browser, either on the machine or on your computer through an SSH tunnel.
 
 ```bash
 python chat_server.py --gate gemma --gate_adapter outputs/gate-lora     # then open http://localhost:8000
@@ -147,11 +148,19 @@ ssh -L 8000:localhost:8000 <the GPU machine>                            # on you
 
 It needs no additional packages, listens on this machine only (`--host`, `--port` to change), and processes one question at a time (others wait). There is **no login**: if you bind another address, restrict access in the network and list the host names browsers use with `--allow_host`. Answers are not logged. Model output is shown as plain text, never as HTML.
 
-**Command line:**
+**Command line (no browser, no network port).** This is the way to chat on a machine without a browser:
 
 ```bash
-python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora            # with the trained gate
-python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora --interactive   # single questions in a loop, without memory
+python rag.py chat --gate gemma --gate_adapter outputs/gate-lora
+```
+
+It loads the models once (a few minutes), then shows a `You:` prompt. Type a question and press Enter; follow-up questions are understood (they are rewritten into standalone questions, shown as `Searching for: ...`). `/new` forgets the conversation; an empty line, `/quit` or Ctrl-D quits. Each answer prints the retrieved provisions, the gate decision (score and threshold), the answer and any citation warnings. In a remote session, run it inside `tmux` or `screen` so that it survives a dropped connection, and add `--no_expand` for faster answers.
+
+Other commands:
+
+```bash
+python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora            # one question, then exit
+python rag.py ask --interactive --gate gemma --gate_adapter outputs/gate-lora    # single questions in a loop, without memory
 python rag.py ask "..." --gate reranker                                          # the training-free gate
 python rag.py search "Which AI practices are banned?"                            # retrieval only (CPU)
 ```
@@ -170,7 +179,7 @@ Training pipeline (`run_gate_pipeline.py`):
 
 ![Training pipeline](docs/training_pipeline.svg)
 
-Command-line chat (`rag.py ask --interactive`):
+Command-line chat (`rag.py chat`):
 
 ![Command-line chat flow](docs/cli_chat_flow.svg)
 

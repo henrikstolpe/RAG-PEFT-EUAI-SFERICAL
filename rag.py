@@ -13,6 +13,7 @@ Commands:
   python rag.py build              build the embedding index (CPU)
   python rag.py search "question"  show the retrieved provisions only (CPU, no LLM)
   python rag.py ask "question"     retrieve and answer with Gemma (GPU)
+  python rag.py chat               terminal chat with conversation memory (GPU)
   python rag.py eval               measure retrieval quality on the synthetic questions (CPU)
 """
 import argparse
@@ -412,6 +413,25 @@ def ask_once(index, llm, gate, question, expand=True, n_expansions=3, top_k=5, c
     return result
 
 
+def standalone_question(llm, question, history):
+    """Rewrite a follow-up question so that it can be understood without the conversation.
+
+    `history` is a list of (role, text) pairs, role "user" or "assistant". Shared by the chat server and `rag.py chat`.
+    """
+    turns = history[-6:]
+    if not turns:
+        return question
+    convo = "\n".join(f"{'User' if r == 'user' else 'Assistant'}: {c[:600]}" for r, c in turns)
+    prompt = ("Below is a conversation about the EU Artificial Intelligence Act (Regulation (EU) 2024/1689), followed by "
+              "a new question. Rewrite the new question as a complete, standalone question that can be understood "
+              "without the conversation: keep its meaning, add the missing subject from the conversation and do not "
+              "answer it. If it is already standalone, repeat it unchanged. Reply with the question only.\n\n"
+              f"CONVERSATION:\n{convo}\n\nNEW QUESTION: {question}\n\nSTANDALONE QUESTION:")
+    lines = [l.strip() for l in llm.generate(prompt).splitlines() if l.strip()]
+    rewritten = lines[0] if lines else ""
+    return rewritten if 8 <= len(rewritten) <= 600 else question
+
+
 # ---------- CLI ----------
 def make_index(args, need_dense=True):
     cache = Path(args.cache_dir)
@@ -451,34 +471,76 @@ def cmd_search(args):
     print_retrieval(index, ret, show_text=True)
 
 
+REFUSAL_TEXT = ("The retrieved provisions do not contain the answer to this question, so no answer is given. "
+                "The closest provisions are listed above.")
+
+
+def print_result(index, result):
+    if result["expansions"]:
+        print("Query expansion:\n" + "\n".join(f"  [{k}] {t}" for t, k in result["expansions"]))
+    print_retrieval(index, result["ret"], show_text=False)
+    if result["gate"]:
+        g = result["gate"]
+        print(f"Answerability gate ({g['name']}): score {g['score']:.2f}, threshold {g['threshold']:.2f} -> "
+              f"{'answerable' if g['answerable'] else 'NOT answerable'}")
+    if result["status"] == "refused":
+        print(f"\n{REFUSAL_TEXT}\n")
+    else:
+        print(f"\n{result['answer']}\n")
+        for w in result["warnings"]:
+            print(f"WARNING: {w}")
+
+
 def cmd_ask(args):
+    if not args.question and not args.interactive:
+        raise SystemExit("Give a question, or use `python rag.py chat` for a conversation.")
     index = make_index(args)
     llm = make_llm(args)
     gate = make_gate(args)
     cfg = cfg_from_args(args)
     question = args.question
     while True:
+        if not question:
+            question = input("\nQuestion (empty to quit): ").strip()
+            if not question:
+                break
         result = ask_once(index, llm, gate, question, expand=not args.no_expand, n_expansions=args.expansions,
                           top_k=args.top_k, candidates=args.candidates, cfg=cfg)
-        if result["expansions"]:
-            print("Query expansion:\n" + "\n".join(f"  [{k}] {t}" for t, k in result["expansions"]))
-        print_retrieval(index, result["ret"], show_text=False)
-        if result["gate"]:
-            g = result["gate"]
-            print(f"Answerability gate ({g['name']}): score {g['score']:.2f}, threshold {g['threshold']:.2f} -> "
-                  f"{'answerable' if g['answerable'] else 'NOT answerable'}")
-        if result["status"] == "refused":
-            print("\nThe retrieved provisions do not contain the answer to this question, so no answer is given. "
-                  "The closest provisions are listed above.\n")
-        else:
-            print(f"\n{result['answer']}\n")
-            for w in result["warnings"]:
-                print(f"WARNING: {w}")
+        print_result(index, result)
         if not args.interactive:
             break
-        question = input("\nQuestion (empty to quit): ").strip()
-        if not question:
+        question = ""
+
+
+def cmd_chat(args):
+    """Terminal chat with conversation memory: the same pipeline as the web chat, no browser or network port needed."""
+    index = make_index(args)
+    llm = make_llm(args)
+    gate = make_gate(args)
+    cfg = cfg_from_args(args)
+    history = []
+    print("\nEU AI Act assistant. Ask a question; follow-ups are understood. "
+          "/new forgets the conversation, an empty line or Ctrl-D quits.")
+    while True:
+        try:
+            question = input("\nYou: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
             break
+        if not question or question.lower() in ("/quit", "/exit"):
+            break
+        if question.lower() == "/new":
+            history = []
+            print("Conversation cleared.")
+            continue
+        searched = standalone_question(llm, question, history)
+        if searched != question:
+            print(f"Searching for: {searched}")
+        result = ask_once(index, llm, gate, searched, expand=not args.no_expand, n_expansions=args.expansions,
+                          top_k=args.top_k, candidates=args.candidates, cfg=cfg,
+                          progress=lambda stage: print(f"  ... {stage}", flush=True))
+        print_result(index, result)
+        history += [("user", question), ("assistant", REFUSAL_TEXT if result["status"] == "refused" else result["answer"])]
 
 
 ABLATION_CONFIGS = [("BM25 only (chunks)", {"dense": False, "questions": False, "rerank": False}),
@@ -544,13 +606,16 @@ def main():
     s.add_argument("--no_dense", action="store_true", help="BM25 only, no embedding model needed")
     s.set_defaults(fn=cmd_search)
     a = sub.add_parser("ask", parents=[common_args], help="retrieve and answer with Gemma")
-    a.add_argument("question")
-    a.add_argument("--model", default=None, help="KerasHub preset or hf:// handle of the answering model (default: common.DEFAULT_MODEL, untuned)")
-    a.add_argument("--no_expand", action="store_true", help="Skip LLM query expansion")
-    a.add_argument("--expansions", type=int, default=3)
-    a.add_argument("--interactive", action="store_true")
-    add_gate_args(a)
+    a.add_argument("question", nargs="?", default="")
+    a.add_argument("--interactive", action="store_true", help="keep asking single questions (no memory); see `chat`")
+    c = sub.add_parser("chat", parents=[common_args], help="terminal chat with conversation memory")
+    for sp in (a, c):
+        sp.add_argument("--model", default=None, help="KerasHub preset or hf:// handle of the answering model (default: common.DEFAULT_MODEL, untuned)")
+        sp.add_argument("--no_expand", action="store_true", help="Skip LLM query expansion")
+        sp.add_argument("--expansions", type=int, default=3)
+        add_gate_args(sp)
     a.set_defaults(fn=cmd_ask)
+    c.set_defaults(fn=cmd_chat)
     e = sub.add_parser("eval", parents=[common_args], help="retrieval quality on synthetic questions")
     e.add_argument("--n", type=int, default=100)
     e.add_argument("--ablate", action="store_true", help="Also run simpler configurations for comparison")

@@ -40,18 +40,7 @@ class ChatService:
 
     def standalone(self, question, history):
         """Rewrite a follow-up question so that it can be understood without the conversation."""
-        turns = [(h["role"], h["content"]) for h in history[-6:]]
-        if not turns:
-            return question
-        convo = "\n".join(f"{'User' if r == 'user' else 'Assistant'}: {c[:600]}" for r, c in turns)
-        prompt = ("Below is a conversation about the EU Artificial Intelligence Act (Regulation (EU) 2024/1689), followed by "
-                  "a new question. Rewrite the new question as a complete, standalone question that can be understood "
-                  "without the conversation: keep its meaning, add the missing subject from the conversation and do not "
-                  "answer it. If it is already standalone, repeat it unchanged. Reply with the question only.\n\n"
-                  f"CONVERSATION:\n{convo}\n\nNEW QUESTION: {question}\n\nSTANDALONE QUESTION:")
-        lines = [l.strip() for l in self.llm.generate(prompt).splitlines() if l.strip()]
-        rewritten = lines[0] if lines else ""
-        return rewritten if 8 <= len(rewritten) <= 600 else question
+        return rag.standalone_question(self.llm, question, [(h["role"], h["content"]) for h in history])
 
     def provisions(self, ret):
         out = []

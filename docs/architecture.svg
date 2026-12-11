@@ -16,7 +16,7 @@
 <text x="40" y="124" font-size="13" font-weight="700" fill="#5f6368" text-anchor="start">INTERFACES</text>
 <rect x="50" y="126" width="350" height="66" rx="10" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.6"/>
 <text x="225.0" y="156.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Command-line chat</text>
-<text x="225.0" y="174.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">rag.py ask [--interactive]</text>
+<text x="225.0" y="174.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">rag.py chat (also: ask)</text>
 <rect x="445" y="126" width="350" height="66" rx="10" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.6"/>
 <text x="620.0" y="148.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">Web chat</text>
 <text x="620.0" y="166.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">chat_server.py + web/chat.html</text>
