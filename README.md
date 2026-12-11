@@ -281,26 +281,29 @@ The reranker gate is a quick baseline. It tells you whether the *topic* matches,
 
 **Gate data** ([build_gate_data.py](build_gate_data.py)) is built from the synthetic questions and the real retrieval pipeline: `pos` (the context contains the source provision, label Yes), `hard_neg` (the source provision is removed from retrieval, so the context is on-topic but lacks the answer, label No; dropped when another provision still supports the written answer), `oos` (out-of-scope questions about other laws, case law, company advice, ... written by `generate_data.py`, label No) and `generic` (general questions, label No). Validation uses provisions that are not in training, and any question that is a near-duplicate of a hand-written evaluation question is removed, so the evaluation stays independent. The threshold is calibrated on the validation data, never on the evaluation questions.
 
-Run order on the GPU machine (after `git pull`):
+Run order on the GPU machine (after `git pull`). The Gemma gate is the one to use; the reranker gate costs almost nothing extra and serves as the free baseline it has to beat:
 
 ```bash
 # 1. out-of-scope questions for the gate (uses the base model; the other stages are already done and are skipped)
 python generate_data.py --skip_qa --skip_replay
 # 2. rebuild the index (it now also stores each synthetic question's source and answer), then the gate data
 python rag.py build
-python build_gate_data.py                       # CPU, 10-30 minutes (it runs the re-ranker for the validation set)
+python build_gate_data.py                       # CPU, 10-30 minutes (it runs the re-ranker for the validation set; keep that, the
+                                                # threshold must be calibrated on contexts built like the real pipeline builds them)
+# 3. the reranker threshold (seconds): lets the evaluation below report both gates from ONE retrieval pass
+python gate.py calibrate --gate reranker
 
-# 3. baseline: the reranker gate
-python gate.py calibrate --gate reranker        # picks the threshold on the validation data
-python eval_rag.py gate --gate reranker         # AUROC and refusal/acceptance on the hand-written questions
-python eval_rag.py leakage --gate reranker
-
-# 4. trained gate
+# 4. the Gemma gate
 python train_gate.py                            # GPU; Gemma 2 9B, 2 epochs; add --model hf://google/gemma-2-27b-it for the big one
 python gate.py calibrate --gate gemma --gate_adapter outputs/gate-lora
-python eval_rag.py gate --gate both --gate_adapter outputs/gate-lora
-python eval_rag.py leakage --gate gemma --gate_adapter outputs/gate-lora
+python eval_rag.py gate --gate both --gate_adapter outputs/gate-lora       # reranker gate and Gemma gate side by side
+python eval_rag.py leakage --gate gemma --gate_adapter outputs/gate-lora   # end to end with the gate (GPU, 30-60 minutes)
+
+# optional, for a before/after comparison of the leakage numbers
+python eval_rag.py leakage                      # the answering model without any gate
 ```
+
+If the Gemma gate is weaker than hoped, rebuild the training contexts the way the real pipeline builds them (slower): `python build_gate_data.py --train_rerank`.
 
 Use it in the assistant: `python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora` (or `--gate reranker`). A refused question prints "the retrieved provisions do not contain the answer" plus the closest provisions. The gate model and the answering model are separate (two models in GPU memory; with the default 9B gate model and the 27B answerer that is about 75 GB of weights).
 
