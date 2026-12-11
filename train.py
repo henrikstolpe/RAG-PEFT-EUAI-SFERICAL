@@ -209,7 +209,8 @@ def main():
         print("WARNING: synthetic_qa.jsonl not found; training on docs + template Q&A only. "
               "Run `python generate_data.py` for much better knowledge recall.")
     if not replay and args.replay_ratio > 0:
-        print("WARNING: replay.jsonl not found; training without replay data increases the risk of forgetting.")
+        print("WARNING: replay.jsonl not found; run `python generate_data.py --skip_qa --skip_oos --replay_answers`. "
+              "Training without replay data increases the risk of forgetting.")
 
     def split(rows, n_val):
         order = rng.permutation(len(rows))

@@ -29,13 +29,13 @@
 <text x="290.0" y="352.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">2  generate_data.py</text>
 <text x="290.0" y="371.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">The untuned Gemma 2 27B writes questions about every</text>
 <text x="290.0" y="389.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">part of the Act (3 styles), out-of-scope questions,</text>
-<text x="290.0" y="407.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">and collects general prompts (replay)</text>
+<text x="290.0" y="407.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">and saves general prompts for the gate (no model)</text>
 <text x="540" y="337" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">GPU · hours · resumable</text>
 <rect x="660" y="329.0" width="490" height="90" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
 <text x="905.0" y="352.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/</text>
 <text x="905.0" y="370.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">synthetic_qa.jsonl · oos_questions.jsonl</text>
-<text x="905.0" y="388.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">replay.jsonl · general_human_val.jsonl</text>
-<text x="905.0" y="406.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">stage markers .qa_done / .replay_done / .oos_done</text>
+<text x="905.0" y="388.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">general_prompts.jsonl · general_human_val.jsonl</text>
+<text x="905.0" y="406.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">stage markers .qa_done / .oos_done</text>
 <path d="M 550,374.0 L 660,374.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <path d="M 290,428 L 290,462" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <rect x="30" y="462" width="520" height="108" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>

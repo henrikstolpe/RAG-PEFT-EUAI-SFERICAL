@@ -4,8 +4,8 @@ Steps (each is skipped when its result already exists and is up to date, so the 
 interruption; use --force to redo the gate steps):
 
   1  prepare_data.py          parse the Act into chunks (CPU, seconds)
-  2  generate_data.py         synthetic Q&A, replay prompts and out-of-scope questions with the base model (GPU, hours;
-                              resumable; skipped when its stages are marked done)
+  2  generate_data.py         synthetic Q&A and out-of-scope questions with the base model, plus the general prompts
+                              (GPU, hours; resumable; skipped when its stages are marked done)
   3  rag.py build             embedding index (CPU, minutes)
   4  build_gate_data.py       gate training/validation data (CPU, 10-30 minutes)
   5  gate.py calibrate        reranker threshold, so the evaluation can report both gates (seconds)
@@ -65,17 +65,19 @@ def main():
     py = sys.executable
     adapter = Path(args.gate_dir) / ADAPTER_FILE
     gen = [py, "generate_data.py"] + (["--model", args.model] if args.model else [])
-    for marker, flag in ((".qa_done", "--skip_qa"), (".replay_done", "--skip_replay"), (".oos_done", "--skip_oos")):
+    for marker, flag in ((".qa_done", "--skip_qa"), (".oos_done", "--skip_oos")):
         if (DATA / marker).exists() and not args.force_generate:
             gen.append(flag)
-    generated = all((DATA / m).exists() for m in (".qa_done", ".replay_done", ".oos_done"))
-    gate_data_ok = newer(DATA / "gate_val.jsonl", INDEX, DATA / "oos_questions.jsonl", DATA / "replay.jsonl") and \
-        newer(DATA / "gate_train.jsonl", INDEX, DATA / "oos_questions.jsonl", DATA / "replay.jsonl")
+    # general_prompts.jsonl is new; data from an earlier version has the same prompts in replay.jsonl
+    prompts_files = (DATA / "general_prompts.jsonl", DATA / "replay.jsonl")
+    generated = all((DATA / m).exists() for m in (".qa_done", ".oos_done")) and any(f.exists() for f in prompts_files)
+    gate_data_ok = newer(DATA / "gate_val.jsonl", INDEX, DATA / "oos_questions.jsonl", *prompts_files) and \
+        newer(DATA / "gate_train.jsonl", INDEX, DATA / "oos_questions.jsonl", *prompts_files)
 
     # (number, title, command, needed now?)
     steps = [
         (1, "prepare_data.py: parse the Act", [py, "prepare_data.py"], not (DATA / "chunks.jsonl").exists()),
-        (2, "generate_data.py: synthetic questions, replay and out-of-scope questions (GPU, long)", gen,
+        (2, "generate_data.py: synthetic questions and out-of-scope questions (GPU, long)", gen,
          not args.skip_generate and (args.force_generate or not generated)),
         (3, "rag.py build: embedding index", [py, "rag.py", "build"], not index_ready()),
         (4, "build_gate_data.py: gate training and validation data",

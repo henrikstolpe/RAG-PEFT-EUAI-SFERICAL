@@ -2,9 +2,12 @@
 
   1. Q&A pairs about every part of the AI Act in several styles (factual / scenario / explain).
      Many differently phrased questions per fact are what lets a LoRA adapter actually recall knowledge.
-  2. Replay data: the base model's own answers to general prompts. Training on these next to the AI Act data
-     keeps the adapter from drifting away from the model's normal behaviour (catastrophic forgetting).
-  3. A small held-out set of human-written general replies, used by train.py as a forgetting check.
+  2. General-purpose prompts (general_prompts.jsonl, no model needed): negatives for the answerability gate.
+     With --replay_answers the base model also answers them (replay.jsonl); only the optional fine-tuning
+     experiment (train.py) needs these answers: training on them next to the AI Act data keeps the adapter from
+     drifting away from the model's normal behaviour (catastrophic forgetting).
+  3. Out-of-scope questions for the gate, and a small held-out set of human-written general replies
+     (used by train.py as a forgetting check).
 
 Output goes to --out_dir. The script can be interrupted and restarted; finished work is kept.
 """
@@ -129,17 +132,33 @@ def first_pair(text):
     return (m.group(1), m.group(2)) if m else (None, None)
 
 
-def generate_replay(model, args, stop_ids):
-    out_path = Path(args.out_dir) / "replay.jsonl"
-    done = {r["question"] for r in read_jsonl(out_path)}
+def write_general_prompts(args):
+    """General-purpose prompts (from a public chat dataset); they need no model."""
+    out_path = Path(args.out_dir) / "general_prompts.jsonl"
+    if out_path.exists():
+        return
     ds = load_dataset(args.replay_dataset, split="train")
-    prompts = []
+    prompts, seen = [], set()
     for ex in ds.shuffle(seed=args.seed):
         q, _ = first_pair(ex["text"])
-        if q and 20 <= len(q) <= 1000 and q not in done:
+        if q and 20 <= len(q) <= 1000 and q not in seen:
+            seen.add(q)
             prompts.append(q)
-        if len(prompts) + len(done) >= args.replay_samples:
+        if len(prompts) >= args.replay_samples:
             break
+    tmp = out_path.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        for q in prompts:
+            f.write(json.dumps({"question": q}, ensure_ascii=False) + "\n")
+    tmp.replace(out_path)
+    print(f"Wrote {len(prompts)} general prompts to {out_path}")
+
+
+def generate_replay(model, args, stop_ids):
+    """The base model's own answers to the general prompts (only needed by train.py)."""
+    out_path = Path(args.out_dir) / "replay.jsonl"
+    done = {r["question"] for r in read_jsonl(out_path)}
+    prompts = [r["question"] for r in read_jsonl(Path(args.out_dir) / "general_prompts.jsonl") if r["question"] not in done]
     print(f"Replay generation: {len(prompts)} prompts to do ({len(done)} already done)", flush=True)
 
     kept = 0
@@ -221,11 +240,12 @@ def main():
     p.add_argument("--qa_max_length", type=int, default=2560, help="Prompt + generated tokens for Q&A requests")
     p.add_argument("--limit", type=int, default=0, help="Only use the first N Q&A units (quick test)")
     p.add_argument("--replay_dataset", default="timdettmers/openassistant-guanaco")
-    p.add_argument("--replay_samples", type=int, default=3000)
-    p.add_argument("--replay_max_length", type=int, default=1024, help="Prompt + generated tokens for replay answers")
+    p.add_argument("--replay_samples", type=int, default=3000, help="Number of general prompts")
+    p.add_argument("--replay_max_length", type=int, default=1024, help="Prompt + generated tokens for replay answers and out-of-scope questions")
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--skip_qa", action="store_true")
-    p.add_argument("--skip_replay", action="store_true")
+    p.add_argument("--replay_answers", action="store_true",
+                   help="Also let the base model answer the general prompts (replay.jsonl); only train.py needs this")
     p.add_argument("--skip_oos", action="store_true", help="Skip the out-of-scope questions used to train the answerability gate")
     p.add_argument("--oos_rounds", type=int, default=4, help="Generations per out-of-scope topic (12 questions each)")
     p.add_argument("--seed", type=int, default=42)
@@ -235,7 +255,11 @@ def main():
     if not (Path(args.out_dir) / "qa_units.jsonl").exists():
         raise SystemExit(f"{args.out_dir}/qa_units.jsonl not found. Run `python prepare_data.py` first.")
     write_general_val(args)
+    write_general_prompts(args)
 
+    if args.skip_qa and args.skip_oos and not args.replay_answers:
+        print("Done.")
+        return
     common.require_gpu()
     model = keras_hub.models.GemmaCausalLM.from_preset(args.model, dtype=args.dtype)
     model.compile(sampler=keras_hub.samplers.TopPSampler(p=0.95, temperature=args.temperature, seed=args.seed))
@@ -245,7 +269,7 @@ def main():
     if not args.skip_qa:
         generate_qa(model, args, stop_ids)
         (Path(args.out_dir) / ".qa_done").touch()
-    if not args.skip_replay:
+    if args.replay_answers:
         generate_replay(model, args, stop_ids)
         (Path(args.out_dir) / ".replay_done").touch()
     if not args.skip_oos:
