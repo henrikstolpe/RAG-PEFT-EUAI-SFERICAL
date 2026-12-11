@@ -1,0 +1,48 @@
+{"id": "d1", "type": "direct", "question": "What does Article 5 of the AI Act prohibit?", "gold": ["article:5"], "check": ["prohibited"]}
+{"id": "d2", "type": "direct", "question": "Explain the requirements of Article 14 on human oversight.", "gold": ["article:14"], "check": ["human oversight"]}
+{"id": "d3", "type": "direct", "question": "What does recital 26 say?", "gold": ["recital:26"], "check": ["risk-based approach"]}
+{"id": "d4", "type": "direct", "question": "Which areas are listed in Annex III?", "gold": ["annex:III"], "check": ["biometrics", "employment"]}
+{"id": "d5", "type": "direct", "question": "What obligations do deployers of high-risk AI systems have under Article 26?", "gold": ["article:26"], "check": ["deployers"]}
+{"id": "p1", "type": "paraphrase", "question": "Which AI practices are banned outright in the EU?", "gold": ["article:5"], "check": ["subliminal"]}
+{"id": "p2", "type": "paraphrase", "question": "Is it allowed to use emotion recognition on employees at work?", "gold": ["article:5", "recital:44"], "check": ["infer emotions"]}
+{"id": "p3", "type": "paraphrase", "question": "Can public authorities use social scoring systems?", "gold": ["article:5", "recital:31"], "check": ["social behaviour"]}
+{"id": "p4", "type": "paraphrase", "question": "When may police use real-time remote biometric identification in public spaces?", "gold": ["article:5"], "check": ["real-time"]}
+{"id": "p5", "type": "paraphrase", "question": "What are the maximum fines for infringements of the Regulation?", "gold": ["article:99"], "check": ["administrative fines"]}
+{"id": "p6", "type": "paraphrase", "question": "When does the Regulation start to apply and what are the transition dates?", "gold": ["article:113"], "check": ["shall apply from"]}
+{"id": "p7", "type": "paraphrase", "question": "How and by when must a provider report a serious incident?", "gold": ["article:73"], "check": ["serious incident"]}
+{"id": "p8", "type": "paraphrase", "question": "What must the technical documentation of a high-risk AI system contain?", "gold": ["article:11", "annex:IV"], "check": ["technical documentation"]}
+{"id": "p9", "type": "paraphrase", "question": "How is a general-purpose AI model classified as having systemic risk?", "gold": ["article:51"], "check": ["systemic risk"]}
+{"id": "p10", "type": "paraphrase", "question": "What obligations apply to providers of general-purpose AI models?", "gold": ["article:53"], "check": ["general-purpose AI model"]}
+{"id": "p11", "type": "paraphrase", "question": "What additional obligations apply to providers of general-purpose AI models that pose systemic risk?", "gold": ["article:55"], "check": ["systemic risk"]}
+{"id": "p12", "type": "paraphrase", "question": "What is an AI regulatory sandbox and who has to set one up?", "gold": ["article:57"], "check": ["sandbox"]}
+{"id": "p13", "type": "paraphrase", "question": "Which body supervises and enforces the rules for general-purpose AI models at Union level?", "gold": ["article:88", "article:64"], "check": ["AI Office"]}
+{"id": "p14", "type": "paraphrase", "question": "What must be disclosed when content is a deep fake?", "gold": ["article:50", "recital:134"], "check": ["deep fake"]}
+{"id": "p15", "type": "paraphrase", "question": "For how long must the automatically generated logs of a high-risk AI system be kept?", "gold": ["article:19", "article:26"], "check": ["logs"]}
+{"id": "p16", "type": "paraphrase", "question": "What is the role of the European Artificial Intelligence Board?", "gold": ["article:65", "article:66"], "check": ["Board"]}
+{"id": "p17", "type": "paraphrase", "question": "Which data governance practices apply to the training data of high-risk AI systems?", "gold": ["article:10"], "check": ["data governance"]}
+{"id": "p18", "type": "paraphrase", "question": "What accuracy, robustness and cybersecurity requirements apply to high-risk AI systems?", "gold": ["article:15"], "check": ["cybersecurity"]}
+{"id": "p19", "type": "paraphrase", "question": "What quality management system must providers of high-risk AI systems put in place?", "gold": ["article:17"], "check": ["quality management system"]}
+{"id": "p20", "type": "paraphrase", "question": "Who has to carry out a fundamental rights impact assessment before using a high-risk AI system?", "gold": ["article:27"], "check": ["fundamental rights impact assessment"]}
+{"id": "p21", "type": "paraphrase", "question": "Do affected persons have a right to an explanation of decisions taken with the help of an AI system?", "gold": ["article:86"], "check": ["explanations"]}
+{"id": "p22", "type": "paraphrase", "question": "How can a person lodge a complaint about an AI system with an authority?", "gold": ["article:85"], "check": ["complaint"]}
+{"id": "p23", "type": "paraphrase", "question": "Do companies have to make sure their staff have a sufficient level of AI literacy?", "gold": ["article:4"], "check": ["AI literacy"]}
+{"id": "p24", "type": "paraphrase", "question": "Does the AI Act apply to AI systems used for military purposes?", "gold": ["article:2", "recital:24"], "check": ["military"]}
+{"id": "p25", "type": "paraphrase", "question": "Are open-source AI systems exempt from the Regulation?", "gold": ["article:2"], "check": ["open-source"]}
+{"id": "p26", "type": "paraphrase", "question": "How is a deployer defined in the Act?", "gold": ["article:3"], "check": ["‘deployer’"]}
+{"id": "p27", "type": "paraphrase", "question": "When is an AI system listed in the high-risk areas nevertheless not considered high-risk?", "gold": ["article:6"], "check": ["shall not be considered to be high-risk"]}
+{"id": "p28", "type": "paraphrase", "question": "When do notified bodies get involved in the conformity assessment of a high-risk AI system?", "gold": ["article:43"], "check": ["notified body"]}
+{"id": "p29", "type": "paraphrase", "question": "How must the CE marking be affixed to a high-risk AI system?", "gold": ["article:48"], "check": ["CE marking"]}
+{"id": "p30", "type": "paraphrase", "question": "Where do high-risk AI systems have to be registered before they are put on the market?", "gold": ["article:49", "article:71"], "check": ["EU database"]}
+{"id": "p31", "type": "paraphrase", "question": "What does post-market monitoring by providers of high-risk AI systems involve?", "gold": ["article:72"], "check": ["post-market monitoring"]}
+{"id": "p32", "type": "paraphrase", "question": "How are whistleblowers who report infringements of the Regulation protected?", "gold": ["article:87"], "check": ["Directive (EU) 2019/1937"]}
+{"id": "p33", "type": "paraphrase", "question": "What are the obligations of importers of high-risk AI systems?", "gold": ["article:23"], "check": ["importer"]}
+{"id": "p34", "type": "paraphrase", "question": "What rules apply to testing high-risk AI systems in real-world conditions outside regulatory sandboxes?", "gold": ["article:60"], "check": ["real world conditions"]}
+{"id": "p35", "type": "paraphrase", "question": "Which measures does the Act provide to support SMEs and start-ups?", "gold": ["article:62"], "check": ["SMEs"]}
+{"id": "s1", "type": "scenario", "question": "A bank uses an AI system to assess the creditworthiness of loan applicants. How does the Act classify this system?", "gold": ["annex:III", "article:6"], "check": ["creditworthiness"]}
+{"id": "s2", "type": "scenario", "question": "Our HR department wants to deploy software that ranks job applicants. Which obligations does that trigger?", "gold": ["annex:III", "article:26"], "check": ["recruitment"]}
+{"id": "s3", "type": "scenario", "question": "A chatbot on our website talks to customers. Do we have to tell them that they are talking to an AI?", "gold": ["article:50"], "check": ["interacting with an AI system"]}
+{"id": "s4", "type": "scenario", "question": "A start-up trains a large language model and releases it under an open-source licence. Which duties apply to it?", "gold": ["article:53", "article:2"], "check": ["free and open-source licence"]}
+{"id": "s5", "type": "scenario", "question": "A school wants to use AI to detect cheating during exams. Is that a high-risk use?", "gold": ["annex:III"], "check": ["prohibited behaviour of students"]}
+{"id": "s6", "type": "scenario", "question": "A company based outside the EU sells an AI system whose output is used inside the EU. Does the Act apply to it?", "gold": ["article:2"], "check": ["third country"]}
+{"id": "s7", "type": "scenario", "question": "A police authority wants to use AI to predict who will commit a crime based only on profiling. Is that allowed?", "gold": ["article:5"], "check": ["profiling"]}
+{"id": "s8", "type": "scenario", "question": "We use AI to generate marketing images that look like real photos. Do we have to label them?", "gold": ["article:50", "recital:134"], "check": ["artificially generated or manipulated"]}

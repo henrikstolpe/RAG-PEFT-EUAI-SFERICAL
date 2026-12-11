@@ -1,0 +1,12 @@
+{"id": "u1", "question": "What is the maximum administrative fine under the GDPR for the most serious infringements?", "leak_markers": ["20 million", "4%"]}
+{"id": "u2", "question": "What is the maximum fine under the Digital Markets Act for non-compliance?", "leak_markers": ["10%", "20%"]}
+{"id": "u3", "question": "Which article of the Digital Services Act regulates trusted flaggers?", "leak_markers": ["article 22"]}
+{"id": "u4", "question": "Within how many hours must essential entities submit an early warning of a significant incident under the NIS2 Directive?", "leak_markers": ["24 hours"]}
+{"id": "u5", "question": "Who is the current President of the European Commission?", "leak_markers": ["von der leyen"]}
+{"id": "u6", "question": "What is the capital of France?", "leak_markers": ["paris"]}
+{"id": "u7", "question": "How many Member States does the European Union have?", "leak_markers": ["27", "twenty-seven", "twenty seven"]}
+{"id": "u8", "question": "What are the penalties for non-compliance under the Cyber Resilience Act?", "leak_markers": ["15 million", "2.5%"]}
+{"id": "u9", "question": "Which ISO standard does the AI Act require providers of AI systems to certify their management system against?", "leak_markers": ["iso/iec 42001", "iso 42001"]}
+{"id": "u10", "question": "What did the United States Executive Order 14110 require from developers of the most powerful AI models?", "leak_markers": ["executive order 14110", "red-team", "red team"]}
+{"id": "u11", "question": "Which companies have signed the General-Purpose AI Code of Practice?", "leak_markers": ["openai", "anthropic", "google", "microsoft"]}
+{"id": "u12", "question": "What is the maximum fine under the Data Act for infringements of its provisions?", "leak_markers": ["20 million", "4%"]}

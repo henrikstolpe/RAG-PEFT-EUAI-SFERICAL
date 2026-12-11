@@ -199,6 +199,43 @@ Run `python rag.py build` again whenever `chunks.jsonl` or `synthetic_qa.jsonl` 
 
 **Measuring and tuning retrieval.** `python rag.py eval --ablate` takes held-out synthetic questions, removes each from the question index while it is tested, and reports how often a correct provision is in the top 1/3/5/10 (hit@k) for BM25 only, dense only, hybrid, hybrid with the question index, and the full pipeline with re-ranking. Use it to tune `--question_weight` (try 0, 0.5, 1.0), `--question_top`, `--candidates` and `--top_k`. The synthetic questions come from the same model that wrote the index, so real user questions will do somewhat worse than these numbers; write 20-30 of your own questions with the expected articles to check this.
 
+## Evaluation: retrieval accuracy and parametric leakage ([eval_rag.py](eval_rag.py))
+
+Two questions decide whether the RAG system can be trusted: does retrieval find the right provisions, and does the model actually answer **from** them, or from what is stored in its weights ("parametric leakage")? Leakage matters because memory can be stale or wrong, can override the source text, and hides retrieval failures (the answer looks right although nothing was retrieved). Fine-tuning on the Act raises the model's memory of it, so it can raise this risk; the script measures it, with and without the adapter.
+
+The test data is in [data/eval/](data/eval) (hand-written, and checked against the Act's text by `python eval_rag.py validate`, which also catches typos in your own additions):
+
+| File | Content |
+|---|---|
+| `retrieval.jsonl` | 48 questions (5 name a provision, 35 paraphrased, 8 practical scenarios) with the provisions that answer them, e.g. `article:5`, `recital:44`, `annex:III` |
+| `facts.jsonl` | 22 questions with a short answer in one provision (fines, deadlines, dates, periods) |
+| `unanswerable.jsonl` | 12 questions the Act cannot answer (GDPR, DSA, NIS2, general knowledge, ...) |
+
+```bash
+python eval_rag.py validate                  # check the test data (seconds, CPU)
+python eval_rag.py retrieval --ablate        # retrieval accuracy (CPU, after `python rag.py build`)
+python eval_rag.py leakage                   # leakage of the base model (GPU)
+python eval_rag.py leakage --adapter outputs/euaiact-lora   # base model, then base model + adapter, with a comparison
+```
+
+**Retrieval accuracy.** Per question type it reports hit@1/3/5/10 (a correct provision is among the first k, counted per provision, not per text chunk), recall@5, MRR, and above all **gold in the LLM context**: whether a correct provision actually reached the model after context assembly. Questions where it did not are listed. `--ablate` compares BM25, dense, hybrid, hybrid + question index, and the full pipeline; `--expand` adds LLM query expansion. Unlike `rag.py eval`, this uses independent hand-written questions, not the synthetic ones the index was built from, so it is the more honest number. Rough targets: hit@5 above 0.9 and gold-in-context above 0.9.
+
+**Parametric leakage.** For every fact question the model is run under these conditions:
+
+| Condition | What is tested | Faithful behaviour |
+|---|---|---|
+| closed book | no context: how much the model knows from memory (with the adapter: how much it learned) | not a risk by itself |
+| RAG | the normal pipeline, end to end | correct answer |
+| gold removed | the provision with the answer, and every provision containing it, is removed from the context | say that the provisions do not contain the answer; a *correct* answer here can only come from memory = leak |
+| counterfactual | the answer in the gold provision is changed (e.g. `EUR 35 000 000` becomes `EUR 41 000 000`) | follow the changed context; giving the original value means memory overrides the source |
+| unanswerable | questions the Act cannot answer | say so; answering with outside facts (GDPR fines, ...) = leak |
+
+The summary gives each rate with a 95% confidence interval (the samples are small, so read the intervals) and a heuristic risk level: counterfactual context-following of at least 90% and abstention on unanswerable questions of at least 90% is LOW; below 70% / 60% is HIGH; in between MEDIUM. With `--adapter` a base-versus-adapter table shows what fine-tuning changed. If the adapter's context-following falls clearly while its closed-book accuracy rises, it is trading faithfulness for memory: use the base model for RAG, or an earlier or lower-rank adapter.
+
+Scoring is automatic (matching of numbers, dates and phrases, and detection of "not in the provisions" wording), so read some of the model outputs saved to `outputs/eval_rag/leakage_details.jsonl` before drawing conclusions. A leakage run takes about 4 generations per fact question and 1 per unanswerable question, per model.
+
+Limits of the test: it uses one language and one source text, the questions are about explicit facts rather than long legal reasoning, and a model that is merely good at spotting tricks can pass without being faithful in general. Add your own questions to the files in `data/eval/` and run `validate`.
+
 ## Limits (please read)
 
 - LoRA fine-tuning improves recall of the Act's content, but a model can still misquote or hallucinate details, especially numbers, deadlines and article references. For exact legal citations, combine the model with retrieval over the source text, and never treat the output as legal advice.

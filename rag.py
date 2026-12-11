@@ -227,17 +227,21 @@ class RagIndex:
             refs += self.ref_index.get(("annex", m.group(1)), [])
         return list(dict.fromkeys(refs))
 
-    def retrieve(self, question, expansions=(), top_k=5, candidates=20, context_words=2800, exclude_q=None, cfg=None):
+    def retrieve(self, question, expansions=(), top_k=5, candidates=20, context_words=2800, exclude_q=None, cfg=None,
+                 exclude_chunks=()):
         cfg = {"bm25": True, "dense": True, "questions": True, "rerank": True, "q_top": 10, "q_weight": 1.0, **(cfg or {})}
+        excluded = set(exclude_chunks)
         queries = [(question, 2.0, "query")] + [(t, 1.0, k) for t, k in expansions]
         fused, evidence = defaultdict(float), defaultdict(set)
         for text, weight, kind in queries:
             for name, ranking in self.signals(text, kind, cfg, exclude_q):
                 w = weight * (cfg["q_weight"] if name.endswith("_q") else 1.0)
                 for r, ci in enumerate(ranking):
+                    if ci in excluded:
+                        continue
                     fused[ci] += w / (60 + r + 1)
                     evidence[ci].add(name)
-        pinned = self.referenced(question)
+        pinned = [ci for ci in self.referenced(question) if ci not in excluded]
         for ci in pinned:
             evidence[ci].add("named in question")
             fused[ci] += 0.5
@@ -271,7 +275,7 @@ class RagIndex:
         for ci in list(selected):  # add the neighbouring parts of long articles/annexes when they fit
             c = self.chunks[ci]
             for nb in (ci - 1, ci + 1):
-                if 0 <= nb < self.n_chunks and nb not in selected:
+                if 0 <= nb < self.n_chunks and nb not in selected and nb not in excluded:
                     o = self.chunks[nb]
                     if o["kind"] == c["kind"] and o["number"] == c["number"] and words + chunk_words(o) <= context_words:
                         selected.append(nb)
@@ -303,13 +307,19 @@ class Llm:
 
         common.require_gpu()
         self.model = keras_hub.models.GemmaCausalLM.from_preset(model_name, dtype="bfloat16")
-        if adapter:
-            cfg = json.loads((Path(adapter) / common.CONFIG_FILE).read_text())
-            self.model.backbone.enable_lora(rank=cfg["lora_rank"], target_layer_names=cfg.get("lora_targets"))
-            self.model.backbone.load_lora_weights(str(Path(adapter) / common.LORA_FILE))
         self.model.compile(sampler="greedy")
         tok = self.model.preprocessor.tokenizer
         self.stop = (tok.token_to_id("<end_of_turn>"), tok.end_token_id)
+        if adapter:
+            self.enable_adapter(adapter)
+
+    def enable_adapter(self, adapter):
+        import common
+
+        cfg = json.loads((Path(adapter) / common.CONFIG_FILE).read_text())
+        self.model.backbone.enable_lora(rank=cfg["lora_rank"], target_layer_names=cfg.get("lora_targets"))
+        self.model.backbone.load_lora_weights(str(Path(adapter) / common.LORA_FILE))
+        self.model.generate_function = None  # force generate() to be rebuilt with the LoRA layers
 
     def generate(self, prompt):
         out = self.model.generate(chat_prompt(prompt), max_length=ANSWER_LENGTH, stop_token_ids=self.stop, strip_prompt=True)
@@ -335,13 +345,20 @@ def expand_question(llm, question, n):
     return expansions
 
 
+def answer_prompt(context, question):
+    return ("You are an expert on the EU Artificial Intelligence Act (Regulation (EU) 2024/1689). Answer the question using "
+            "ONLY the provisions below.\n- Cite the provisions you rely on, for example (Article 9(2)) or (Recital 47).\n"
+            "- Quote key wording exactly when precision matters, in quotation marks.\n"
+            "- If the provisions do not contain the answer, say so clearly. Do not guess or add outside knowledge.\n\n"
+            f"PROVISIONS:\n{context}\n\nQUESTION: {question}")
+
+
+def llm_answer(llm, context, question):
+    return llm.generate(answer_prompt(context, question))
+
+
 def answer_question(llm, index, question, ret):
-    prompt = ("You are an expert on the EU Artificial Intelligence Act (Regulation (EU) 2024/1689). Answer the question using "
-              "ONLY the provisions below.\n- Cite the provisions you rely on, for example (Article 9(2)) or (Recital 47).\n"
-              "- Quote key wording exactly when precision matters, in quotation marks.\n"
-              "- If the provisions do not contain the answer, say so clearly. Do not guess or add outside knowledge.\n\n"
-              f"PROVISIONS:\n{index.context(ret['selected'])}\n\nQUESTION: {question}")
-    return llm.generate(prompt)
+    return llm_answer(llm, index.context(ret["selected"]), question)
 
 
 def norm(s):
@@ -423,19 +440,39 @@ def cmd_ask(args):
             break
 
 
+ABLATION_CONFIGS = [("BM25 only (chunks)", {"dense": False, "questions": False, "rerank": False}),
+                    ("dense only (chunks)", {"bm25": False, "questions": False, "rerank": False}),
+                    ("hybrid (chunks)", {"questions": False, "rerank": False}),
+                    ("hybrid + question index", {"rerank": False}),
+                    ("hybrid + question index + rerank", {})]
+
+
+def common_parser():
+    """Arguments shared by all commands (also used by eval_rag.py)."""
+    common_args = argparse.ArgumentParser(add_help=False)
+    common_args.add_argument("--data_dir", default="data/processed")
+    common_args.add_argument("--index_dir", default="data/rag_index")
+    common_args.add_argument("--cache_dir", default=".cache/fastembed", help="Where fastembed stores downloaded models")
+    common_args.add_argument("--embed_model", default="BAAI/bge-base-en-v1.5")
+    common_args.add_argument("--rerank_model", default="BAAI/bge-reranker-base",
+                             help="Cross-encoder; Xenova/ms-marco-MiniLM-L-12-v2 is a much smaller, faster alternative")
+    common_args.add_argument("--top_k", type=int, default=5, help="Provisions given to the LLM (plus neighbouring parts)")
+    common_args.add_argument("--candidates", type=int, default=20, help="Candidates passed to the re-ranker")
+    common_args.add_argument("--no_rerank", action="store_true")
+    common_args.add_argument("--no_questions", action="store_true", help="Do not use the synthetic-question index")
+    common_args.add_argument("--question_top", type=int, default=10, help="Chunks taken from each synthetic-question ranking")
+    common_args.add_argument("--question_weight", type=float, default=1.0,
+                             help="Weight of the synthetic-question signals in the fusion (tune with `eval --ablate`)")
+    return common_args
+
+
 def cmd_eval(args):
     index = make_index(args)
     if not index.questions:
         raise SystemExit("No synthetic questions in the index; run generate_data.py and `python rag.py build` first.")
     rng = np.random.default_rng(args.seed)
     sample = rng.choice(len(index.questions), size=min(args.n, len(index.questions)), replace=False)
-    configs = [("BM25 only (chunks)", {"dense": False, "questions": False, "rerank": False}),
-               ("dense only (chunks)", {"bm25": False, "questions": False, "rerank": False}),
-               ("hybrid (chunks)", {"questions": False, "rerank": False}),
-               ("hybrid + question index", {"rerank": False}),
-               ("hybrid + question index + rerank", {})]
-    if not args.ablate:
-        configs = configs[-1:]
+    configs = ABLATION_CONFIGS if args.ablate else ABLATION_CONFIGS[-1:]
     print(f"Retrieval on {len(sample)} synthetic questions (each question is removed from the question index "
           f"while it is tested). hit@k = a gold provision is among the top k:")
     for name, cfg in configs:
@@ -457,21 +494,7 @@ def cmd_eval(args):
 
 
 def main():
-    common_args = argparse.ArgumentParser(add_help=False)
-    common_args.add_argument("--data_dir", default="data/processed")
-    common_args.add_argument("--index_dir", default="data/rag_index")
-    common_args.add_argument("--cache_dir", default=".cache/fastembed", help="Where fastembed stores downloaded models")
-    common_args.add_argument("--embed_model", default="BAAI/bge-base-en-v1.5")
-    common_args.add_argument("--rerank_model", default="BAAI/bge-reranker-base",
-                             help="Cross-encoder; Xenova/ms-marco-MiniLM-L-12-v2 is a much smaller, faster alternative")
-    common_args.add_argument("--top_k", type=int, default=5, help="Provisions given to the LLM (plus neighbouring parts)")
-    common_args.add_argument("--candidates", type=int, default=20, help="Candidates passed to the re-ranker")
-    common_args.add_argument("--no_rerank", action="store_true")
-    common_args.add_argument("--no_questions", action="store_true", help="Do not use the synthetic-question index")
-    common_args.add_argument("--question_top", type=int, default=10, help="Chunks taken from each synthetic-question ranking")
-    common_args.add_argument("--question_weight", type=float, default=1.0,
-                             help="Weight of the synthetic-question signals in the fusion (tune with `eval --ablate`)")
-
+    common_args = common_parser()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("build", parents=[common_args], help="build the embedding index").set_defaults(fn=cmd_build)
