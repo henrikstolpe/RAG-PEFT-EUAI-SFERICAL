@@ -1,4 +1,4 @@
-# simpleFT: answering questions about the EU AI Act with RAG and a trained answerability gate
+# RAG-PEFT-EUAI-SFERICAL: answering questions about the EU AI Act with RAG and a trained answerability gate
 
 A retrieval-augmented question-answering system for **Regulation (EU) 2024/1689, the EU AI Act** ([data/euaiact.txt](data/euaiact.txt)). It is built to answer **from the retrieved provisions, not from the model's memory**, and it ships the tools to measure whether that works.
 
@@ -40,8 +40,8 @@ The answering model is created in one place, `make_llm` in [rag.py](rag.py): rep
 You need a Linux machine with an NVIDIA GPU (tested target: **GB300**, aarch64, driver 580 or newer), Python 3.11 or 3.12, git, and a Hugging Face account that has accepted the Gemma licences (see "Hugging Face access" below).
 
 ```bash
-git clone https://github.com/henrikstolpe/simpleFT.git
-cd simpleFT
+git clone https://github.com/henrikstolpe/RAG-PEFT-EUAI-SFERICAL.git
+cd RAG-PEFT-EUAI-SFERICAL
 export HF_TOKEN="hf_..."            # a read token; never commit it
 bash setup.sh --online              # venv, pinned packages, and a check of the machine and the model access
 
