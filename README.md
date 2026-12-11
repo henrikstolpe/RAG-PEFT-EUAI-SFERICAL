@@ -53,11 +53,13 @@ export HF_TOKEN="hf_..."            # a read token; never commit it
 bash setup.sh --online              # venv, pinned packages, and a check of the machine and the model access
 
 source .venv/bin/activate
-python run_gate_pipeline.py         # data, index, gate training and calibration (hours; resumable)
-python run_gate_eval.py             # the evaluation, ending with five values
-python rag.py chat --gate gemma --gate_adapter outputs/gate-lora           # chat in the terminal (no browser needed)
+python run_gate_pipeline.py         # 1. all preparation and the training of the gate (hours; run it again if it stops, finished steps are skipped)
+python run_gate_eval.py             # 2. the evaluation with the trained gate, ending with five values
+python rag.py chat --gate gemma --gate_adapter outputs/gate-lora           # 3. chat in the terminal (no browser needed)
 # optional, if you have a browser: python chat_server.py --gate gemma --gate_adapter outputs/gate-lora   # then open http://localhost:8000
 ```
+
+Only the answerability gate is trained (a LoRA adapter on Gemma 2 9B). The 27B answering model is never trained: it writes the synthetic questions in step 1 and answers questions in steps 2 and 3.
 
 ## Installation
 
@@ -99,7 +101,7 @@ Models are downloaded on first use and converted by KerasHub on load. Do not put
 
 ## Running it
 
-Two commands do everything. Both skip steps that are already done and up to date, so you can re-run them after an interruption:
+Two commands do everything. Both skip steps that are already done and up to date, so you can re-run them after an interruption (for example a dropped connection): finished steps are not repeated, and only the step that was running starts again. Run them directly in your terminal:
 
 ```bash
 python run_gate_pipeline.py     # all preparation and training, ending with a trained and calibrated Gemma gate
