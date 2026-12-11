@@ -67,6 +67,6 @@ cat <<'EOF'
 Setup finished. Next steps:
   source .venv/bin/activate
   export HF_TOKEN="hf_..."                   # a read token; accept the Gemma licences first (see README)
-  python run_gate_pipeline.py                # data, index, gate training (hours)
+  python run_gate_pipeline.py                # data, index, gate training
   python run_gate_eval.py                    # evaluation with the trained gate
 EOF

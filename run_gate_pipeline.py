@@ -5,7 +5,7 @@ interruption; use --force to redo the gate steps):
 
   1  prepare_data.py          parse the Act into chunks (CPU, seconds)
   2  generate_data.py         synthetic Q&A and out-of-scope questions with the base model, plus the general prompts
-                              (GPU, hours; resumable; skipped when its stages are marked done)
+                              (GPU; minutes on a GB300; resumable; skipped when its stages are marked done)
   3  rag.py build             embedding index (CPU, minutes)
   4  build_gate_data.py       gate training/validation data (CPU, 10-30 minutes)
   5  gate.py calibrate        reranker threshold, so the evaluation can report both gates (seconds)

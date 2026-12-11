@@ -53,7 +53,7 @@ export HF_TOKEN="hf_..."            # a read token; never commit it
 bash setup.sh --online              # venv, pinned packages, and a check of the machine and the model access
 
 source .venv/bin/activate
-python run_gate_pipeline.py         # 1. all preparation and the training of the gate (hours; run it again if it stops, finished steps are skipped)
+python run_gate_pipeline.py         # 1. all preparation and the training of the gate (run it again if it stops, finished steps are skipped)
 python run_gate_eval.py             # 2. the evaluation with the trained gate, ending with five values
 python rag.py chat --gate gemma --gate_adapter outputs/gate-lora           # 3. chat in the terminal (no browser needed)
 # optional, if you have a browser: python chat_server.py --gate gemma --gate_adapter outputs/gate-lora   # then open http://localhost:8000
@@ -113,7 +113,7 @@ python run_gate_eval.py         # the whole evaluation with the trained Gemma ga
 | # | Step | What | Where |
 |---|---|---|---|
 | 1 | `prepare_data.py` | parse the Act into 180 recitals, 113 articles and 13 annexes (footnotes and page headers removed) | CPU, seconds |
-| 2 | `generate_data.py` | the base model writes synthetic questions about every part of the Act (3 styles) and out-of-scope questions; general prompts are saved without a model | GPU, hours, resumable |
+| 2 | `generate_data.py` | the base model writes synthetic questions about every part of the Act (3 styles) and out-of-scope questions; general prompts are saved without a model | GPU, minutes on a GB300 (longer on smaller GPUs), resumable |
 | 3 | `rag.py build` | embedding index of the passages and the synthetic questions | CPU, minutes |
 | 4 | `build_gate_data.py` | gate training and validation data | CPU, 10-30 minutes |
 | 5 | `gate.py calibrate --gate reranker` | threshold of the free re-ranker gate (baseline) | seconds |
@@ -277,7 +277,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 
 An earlier stage of this project fine-tuned Gemma itself on the Act with LoRA, so that the model knows the Act from memory ([train.py](train.py), [inference.py](inference.py)). The RAG system does **not** use it: the answering model is untuned, because retrieval supplies the knowledge, and the fine-tuned model scored no better in RAG while leaking slightly more from memory. The code is kept for experiments.
 
-`train.py` trains on a mix of the raw Act text, exact template Q&A (quotes, titles, structure, the 68 definitions), the synthetic questions with answers, and replay data (the base model's own answers to general prompts, mixed in 1:1 against forgetting), with the loss on the answer tokens only, float32 LoRA weights, gradient clipping and held-out evaluation sets (`act`, `general_self`, `general_human`) every 50 steps. It needs the output of `generate_data.py` with the answers enabled: `python generate_data.py --skip_qa --skip_oos --replay_answers` adds `replay.jsonl` (the 27B model answers the general prompts, hours) next to `general_human_val.jsonl`.
+`train.py` trains on a mix of the raw Act text, exact template Q&A (quotes, titles, structure, the 68 definitions), the synthetic questions with answers, and replay data (the base model's own answers to general prompts, mixed in 1:1 against forgetting), with the loss on the answer tokens only, float32 LoRA weights, gradient clipping and held-out evaluation sets (`act`, `general_self`, `general_human`) every 50 steps. It needs the output of `generate_data.py` with the answers enabled: `python generate_data.py --skip_qa --skip_oos --replay_answers` adds `replay.jsonl` (the 27B model answers the general prompts) next to `general_human_val.jsonl`.
 
 ```bash
 python train.py                                   # 3 epochs, LoRA rank 32; adapters in outputs/euaiact-lora/epoch-N/
