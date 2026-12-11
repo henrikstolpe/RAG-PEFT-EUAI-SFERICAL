@@ -37,7 +37,14 @@ The answering model is created in one place, `make_llm` in [rag.py](rag.py): rep
 
 ## Quick start on a new machine
 
-You need a Linux machine with an NVIDIA GPU (tested target: **GB300**, aarch64, driver 580 or newer), Python 3.11 or 3.12, git, and a Hugging Face account that has accepted the Gemma licences (see "Hugging Face access" below).
+You need:
+
+- a Linux machine with an NVIDIA GPU (tested target: **GB300**, aarch64, driver 580 or newer) with about 100 GB of GPU memory
+- **about 150 GB of free disk** (model weights ~75 GB, plus packages, generated data and checkpoints; set `HF_HOME` to a large disk if your home directory is small)
+- Python 3.11 or 3.12 with the `venv` module, and git (Ubuntu: `sudo apt install -y git python3-venv`)
+- a Hugging Face account that has accepted the Gemma licences (see "Hugging Face access" below)
+
+Everything else (the Python packages and the CUDA libraries) is installed by `setup.sh`; the model weights download on first use.
 
 ```bash
 git clone https://github.com/henrikstolpe/RAG-PEFT-EUAI-SFERICAL.git
