@@ -150,8 +150,10 @@ def validate(chunks, retrieval, facts, unanswerable):
 
 # ---------- retrieval accuracy ----------
 def retrieval_rows(index, items, cfg, args, llm=None):
-    rows = []
-    for it in items:
+    rows, t0 = [], time.time()
+    for n, it in enumerate(items, 1):
+        if n % 10 == 0 or n == len(items):
+            print(f"  question {n}/{len(items)} ({(time.time() - t0) / 60:.1f} min)", flush=True)
         expansions = rag.expand_question(llm, it["question"], 3) if llm else []
         ret = index.retrieve(it["question"], expansions, top_k=args.top_k, candidates=args.candidates, cfg=cfg)
         ranked = list(dict.fromkeys(provision(index.chunks[ci]) for ci in ret["ranking"]))
@@ -363,23 +365,34 @@ def cmd_leakage(args):
 def gate_items(index, args):
     """(question, context, label, kind, re-ranker score) for questions whose answerability is known."""
     kw = {"top_k": args.top_k, "candidates": args.candidates, "cfg": rag.cfg_from_args(args)}
+    retrieval, facts, unanswerable = (read_eval(args.eval_dir, n) for n in ("retrieval", "facts", "unanswerable"))
+    total = len(retrieval) + 2 * len(facts) + len(unanswerable)
+    done, t0 = [0], time.time()
+
+    def retrieve(*a, **k):
+        ret = index.retrieve(*a, **k)
+        done[0] += 1
+        if done[0] % 10 == 0 or done[0] == total:
+            print(f"  retrieved {done[0]}/{total} ({(time.time() - t0) / 60:.1f} min)", flush=True)
+        return ret
+
     items = []
-    for it in read_eval(args.eval_dir, "retrieval"):
-        ret = index.retrieve(it["question"], **kw)
+    for it in retrieval:
+        ret = retrieve(it["question"], **kw)
         if set(it["gold"]) & {provision(index.chunks[ci]) for ci in ret["selected"]}:
             items.append((it["question"], index.context(ret["selected"]), 1, "answerable", ret["top_rerank"]))
-    for f in read_eval(args.eval_dir, "facts"):
+    for f in facts:
         gold = [i for i, c in enumerate(index.chunks) if provision(c) == f["gold"] and f["span"] in c["text"]]
         answer_chunks = {i for i, c in enumerate(index.chunks) if match(f["answers"], c["text"])}
-        ret = index.retrieve(f["question"], **kw)
+        ret = retrieve(f["question"], **kw)
         if any(i in ret["selected"] for i in gold):
             items.append((f["question"], index.context(ret["selected"]), 1, "fact_answerable", ret["top_rerank"]))
-        ret2 = index.retrieve(f["question"], exclude_chunks=answer_chunks | set(gold), **kw)
+        ret2 = retrieve(f["question"], exclude_chunks=answer_chunks | set(gold), **kw)
         ctx2 = index.context(ret2["selected"])
         if not match(f["answers"], ctx2):
             items.append((f["question"], ctx2, 0, "gold_removed", ret2["top_rerank"]))
-    for u in read_eval(args.eval_dir, "unanswerable"):
-        ret = index.retrieve(u["question"], **kw)
+    for u in unanswerable:
+        ret = retrieve(u["question"], **kw)
         items.append((u["question"], index.context(ret["selected"]), 0, "unanswerable", ret["top_rerank"]))
     return items
 
@@ -405,7 +418,9 @@ def cmd_gate(args):
     wanted = ["reranker", "gemma"] if args.gate == "both" else [args.gate]
     thresholds = {g: args.gate_threshold if args.gate_threshold is not None else G.load_threshold(g, args.calibration)
                   for g in wanted}  # fail fast, before the slow retrieval
+    print("Loading the index and the models...", flush=True)
     index = rag.make_index(args)
+    print("Retrieving for the test questions (the re-ranker runs on the CPU; this takes several minutes)...", flush=True)
     items = gate_items(index, args)
     n_pos = sum(it[2] for it in items)
     print(f"{len(items)} hand-written test cases: {n_pos} answerable, {len(items) - n_pos} not answerable "
