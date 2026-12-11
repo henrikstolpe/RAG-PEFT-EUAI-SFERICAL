@@ -17,6 +17,7 @@ Needs: prepare_data.py, generate_data.py (synthetic_qa, replay, oos_questions) a
 import argparse
 import json
 import random
+import time
 import zlib
 from pathlib import Path
 
@@ -55,7 +56,9 @@ def main():
     args = p.parse_args()
 
     rng = random.Random(args.seed)
+    print("Loading the index and the embedding / re-ranker models (the first run downloads about 1.5 GB)...", flush=True)
     index = rag.make_index(args)
+    print("Models loaded.", flush=True)
     questions = index.questions
     if not questions or "unit" not in questions[0]:
         raise SystemExit("The index has no synthetic questions with source units. Run generate_data.py, then `python rag.py build`.")
@@ -87,7 +90,15 @@ def main():
         return {"split": split, "question": q, "context": index.context(ret["selected"]), "label": label, "kind": kind,
                 "unit": unit, "rerank_score": ret["top_rerank"] if use_rerank else None}
 
+    t_start = time.time()
+
+    def progress(split, rows, target, kind):
+        if len(rows) % 25 == 0:
+            print(f"  [{split}] {len(rows)} examples so far (building {kind}, target {target}, "
+                  f"{(time.time() - t_start) / 60:.1f} min elapsed)", flush=True)
+
     def build(split, n_pos, n_hard, n_oos, n_generic, use_rerank):
+        print(f"Building the {split} set ({'with' if use_rerank else 'without'} the re-ranker)...", flush=True)
         cfg = {**rag.cfg_from_args(args), "rerank": use_rerank}
         kw = {"top_k": args.top_k, "candidates": args.candidates, "cfg": cfg}
         rows, idxs = [], split_idx[split]
@@ -99,6 +110,7 @@ def main():
             ret = index.retrieve(q["question"], exclude_q=qi, **kw)
             if set(q["chunks"]) & set(ret["selected"]):
                 rows.append(make_row(split, q["question"], ret, 1, "pos", q["unit"], use_rerank))
+                progress(split, rows, n_pos + n_hard + n_oos + n_generic, "positives")
         for qi in hard_idx:
             if sum(r["kind"] == "hard_neg" for r in rows) >= n_hard:
                 break
@@ -106,11 +118,13 @@ def main():
             ret = index.retrieve(q["question"], exclude_q=qi, exclude_chunks=set(q["chunks"]), **kw)
             if support(q["answer"], set(rag.tokenize(index.context(ret["selected"])))) < args.max_support:
                 rows.append(make_row(split, q["question"], ret, 0, "hard_neg", q["unit"], use_rerank))
+                progress(split, rows, n_pos + n_hard + n_oos + n_generic, "hard negatives")
         for kind, pool, n in (("oos", oos, n_oos), ("generic", generic, n_generic)):
             pool = [x for x in pool if not too_similar(x) and is_val_text(x) == (split == "val")]
             rng.shuffle(pool)
             for text in pool[:n]:
                 rows.append(make_row(split, text, index.retrieve(text, **kw), 0, kind, None, use_rerank))
+                progress(split, rows, n_pos + n_hard + n_oos + n_generic, kind)
         rng.shuffle(rows)
         counts = {k: sum(r["kind"] == k for r in rows) for k in ("pos", "hard_neg", "oos", "generic")}
         print(f"{split}: {len(rows)} examples {counts}", flush=True)
