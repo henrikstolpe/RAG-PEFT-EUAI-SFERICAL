@@ -384,6 +384,34 @@ def check_answer(index, answer, selected):
     return warnings
 
 
+def ask_once(index, llm, gate, question, expand=True, n_expansions=3, top_k=5, candidates=20, cfg=None, progress=None):
+    """The whole pipeline for one question (expansion, retrieval, gate, answer, checks).
+
+    Used by `rag.py ask` and by the chat server. `progress(stage)` is called with a short description of each stage.
+    """
+    say = progress or (lambda stage: None)
+    expansions = []
+    if expand:
+        say("Rewriting the question with the terminology of the Act")
+        expansions = expand_question(llm, question, n_expansions)
+    say("Searching the Act")
+    ret = index.retrieve(question, expansions, top_k=top_k, candidates=candidates, cfg=cfg)
+    context = index.context(ret["selected"])
+    result = {"question": question, "expansions": expansions, "ret": ret, "context": context, "gate": None,
+              "answer": None, "warnings": [], "status": "answered"}
+    if gate is not None:
+        say("Checking whether the retrieved provisions can answer the question")
+        ok, score = gate.decide(question, context, ret)
+        result["gate"] = {"name": gate.name, "score": float(score), "threshold": float(gate.threshold), "answerable": bool(ok)}
+        if not ok:
+            result["status"] = "refused"
+            return result
+    say("Writing the answer")
+    result["answer"] = llm_answer(llm, context, question)
+    result["warnings"] = check_answer(index, result["answer"], ret["selected"])
+    return result
+
+
 # ---------- CLI ----------
 def make_index(args, need_dense=True):
     cache = Path(args.cache_dir)
@@ -430,28 +458,22 @@ def cmd_ask(args):
     cfg = cfg_from_args(args)
     question = args.question
     while True:
-        expansions = [] if args.no_expand else expand_question(llm, question, args.expansions)
-        if expansions:
-            print("Query expansion:\n" + "\n".join(f"  [{k}] {t}" for t, k in expansions))
-        ret = index.retrieve(question, expansions, top_k=args.top_k, candidates=args.candidates, cfg=cfg)
-        print_retrieval(index, ret, show_text=False)
-        if gate is not None:
-            ok, score = gate.decide(question, index.context(ret["selected"]), ret)
-            print(f"Answerability gate ({gate.name}): score {score:.2f}, threshold {gate.threshold:.2f} -> "
-                  f"{'answerable' if ok else 'NOT answerable'}")
-            if not ok:
-                print("\nThe retrieved provisions do not contain the answer to this question, so no answer is given. "
-                      "The closest provisions are listed above.\n")
-                if not args.interactive:
-                    break
-                question = input("\nQuestion (empty to quit): ").strip()
-                if not question:
-                    break
-                continue
-        answer = answer_question(llm, index, question, ret)
-        print(f"\n{answer}\n")
-        for w in check_answer(index, answer, ret["selected"]):
-            print(f"WARNING: {w}")
+        result = ask_once(index, llm, gate, question, expand=not args.no_expand, n_expansions=args.expansions,
+                          top_k=args.top_k, candidates=args.candidates, cfg=cfg)
+        if result["expansions"]:
+            print("Query expansion:\n" + "\n".join(f"  [{k}] {t}" for t, k in result["expansions"]))
+        print_retrieval(index, result["ret"], show_text=False)
+        if result["gate"]:
+            g = result["gate"]
+            print(f"Answerability gate ({g['name']}): score {g['score']:.2f}, threshold {g['threshold']:.2f} -> "
+                  f"{'answerable' if g['answerable'] else 'NOT answerable'}")
+        if result["status"] == "refused":
+            print("\nThe retrieved provisions do not contain the answer to this question, so no answer is given. "
+                  "The closest provisions are listed above.\n")
+        else:
+            print(f"\n{result['answer']}\n")
+            for w in result["warnings"]:
+                print(f"WARNING: {w}")
         if not args.interactive:
             break
         question = input("\nQuestion (empty to quit): ").strip()

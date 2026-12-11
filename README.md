@@ -48,8 +48,7 @@ bash setup.sh --online              # venv, pinned packages, and a check of the 
 source .venv/bin/activate
 python run_gate_pipeline.py         # data, index, gate training and calibration (hours; resumable)
 python run_gate_eval.py             # the evaluation, ending with five values
-python rag.py ask "A company wants to use emotion recognition on its employees. Is that allowed?" \
-    --gate gemma --gate_adapter outputs/gate-lora
+python chat_server.py --gate gemma --gate_adapter outputs/gate-lora    # the chat interface: open http://localhost:8000
 ```
 
 ## Installation
@@ -126,11 +125,26 @@ RESULT (answering model behind the Gemma gate)
 
 (Illustrative numbers.) In order: the share of hand-written questions whose correct provision reaches the model; the share of fact questions answered correctly end to end; the share of unanswerable questions that the gate or the model refuses; the share of answerable questions the gate wrongly refuses; and the share of questions where the model follows a deliberately changed context instead of its own memory. The full tables are in `outputs/eval_rag/`. Options: `--skip_retrieval`, `--skip_leakage`, `--max_items 5` (quick check), `--dry_run`.
 
-**Asking questions:**
+**Chat interface:**
+
+```bash
+python chat_server.py --gate gemma --gate_adapter outputs/gate-lora     # then open http://localhost:8000
+ssh -L 8000:localhost:8000 <the GPU machine>                            # on your own computer, if the server runs remotely
+```
+
+[chat_server.py](chat_server.py) loads the models once (a few minutes) and serves a browser chat ([web/chat.html](web/chat.html)). It runs exactly the pipeline of `rag.py ask` and adds:
+- **conversation memory**: a follow-up such as "and what about deployers?" is first rewritten into a standalone question by the answering model, and the rewritten question is shown ("Searched for: ...");
+- **the gate decision** (score and threshold) and a clear "not answerable from the retrieved provisions" message when the gate refuses;
+- **the provisions used**, expandable, with their relevance, so the answer can be checked against the source text, and the citation warnings of the answer check;
+- a progress line for each stage (an answer takes tens of seconds with the 27B model; `--no_expand` skips the query-expansion step and is faster).
+
+It needs no additional packages, listens on this machine only (`--host`, `--port` to change), and processes one question at a time (others wait). There is **no login**: if you bind another address, restrict access in the network and list the host names browsers use with `--allow_host`. Answers are not logged. Model output is shown as plain text, never as HTML.
+
+**Command line:**
 
 ```bash
 python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora            # with the trained gate
-python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora --interactive
+python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora --interactive   # single questions in a loop, without memory
 python rag.py ask "..." --gate reranker                                          # the training-free gate
 python rag.py search "Which AI practices are banned?"                            # retrieval only (CPU)
 ```
@@ -202,6 +216,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 | `run_gate_pipeline.py`, `run_gate_eval.py` | the two commands that run everything |
 | `prepare_data.py`, `generate_data.py` | parse the Act; synthetic questions, replay prompts, out-of-scope questions |
 | `rag.py` | index, retrieval, query expansion, answering, `ask` / `search` / `build` |
+| `chat_server.py`, `web/chat.html` | the browser chat interface |
 | `gate.py`, `build_gate_data.py`, `train_gate.py` | the answerability gate |
 | `eval_rag.py`, `data/eval/` | retrieval and leakage evaluation |
 | `benchmark.py` | GPU speed comparison |
