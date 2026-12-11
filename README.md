@@ -172,6 +172,37 @@ python inference.py --adapter outputs/euaiact-lora/epoch-2 --interactive
 
 `--compare` prints the answer of the base model and of the base model with the adapter, so you can see what was learned.
 
+## Measuring training speed to compare GPU setups ([benchmark.py](benchmark.py))
+
+The `tok/s` in the `train.py` log depends on the data (padding, length mix, replay share), on the compilation that happens in the first steps and on the batch plan, so it is not suited for comparing machines. `benchmark.py` runs the **same LoRA training step** (forward, backward, gradient accumulation, AdamW) on random tokens with fixed shapes, so only the hardware and software change:
+
+```bash
+# on every machine, with identical arguments (the label only names the result file)
+python benchmark.py run --label gb300 --peak_tflops 2500          # use the dense bf16 peak from the GPU's datasheet
+python benchmark.py run --label h100  --no_weights                 # --no_weights skips the weight download; speed is the same
+
+# anywhere, with the result files copied together
+python benchmark.py compare outputs/benchmark/gb300.json outputs/benchmark/h100.json
+```
+
+What you get per run (also saved as JSON in `outputs/benchmark/`):
+
+| Value | Meaning |
+|---|---|
+| tokens/s, s/step | steady-state throughput, the **median** of the timed steps (default 10, after 2 untimed warm-up steps) |
+| compile s | the first step, which includes compilation; reported separately and excluded from the throughput |
+| TFLOP/s, MFU | approximate model FLOP/s (about 4 FLOPs per parameter per token: LoRA computes no gradients for the frozen weights) and, if you pass `--peak_tflops`, the share of the GPU's peak |
+| peak GB | highest GPU memory in use |
+| W, tok/J | average power draw and tokens per joule (needs `nvidia-smi`) |
+| versions | GPU, driver, JAX, Keras, KerasHub, Python, model, dtype and shapes |
+
+For a fair comparison:
+- Use the same `--model`, `--seq_len`, `--micro_batch_tokens`, `--grad_accum`, `--dtype` and `--lora_rank` everywhere; `compare` warns when they or the library versions differ. If a GPU runs out of memory, lower `--micro_batch_tokens` *and* re-run the others with it, or compare at a smaller model.
+- Run each setup two or three times and look at the step-time stdev: thermal throttling, other jobs on the machine and clock changes show up there. Do not run other GPU jobs at the same time.
+- The benchmark uses **one GPU** (train.py is single-GPU). To compare multi-GPU machines, compare per-GPU throughput.
+- Speed per GPU is not the whole picture: compare tokens per joule and per euro, and note the peak memory (it decides how large a micro-batch fits).
+- MFU is only as good as the peak value you pass. Use the dense (not sparse) bf16 number from the vendor's datasheet.
+
 ## RAG: answer from the retrieved text instead of from memory ([rag.py](rag.py))
 
 Retrieval-augmented answering gives the most reliable, citable answers: the model reads the actual provisions when it answers. The answering model is the **standard, untuned instruct model** (`--model`, default Gemma 2 27B); the Act adapter from `train.py` is not used here. All answering goes through one small class, `Llm` in [rag.py](rag.py), created in `make_llm`: replace it with any client that offers `generate(prompt) -> str` (for example a call to a vLLM server) and expansion, answering and the evaluation all use it. It reuses the chunks from `prepare_data.py` and the synthetic questions from `generate_data.py` (only their **questions** are used as search keys; the model-written answers are never shown to the model, so an error there cannot leak into an answer).
