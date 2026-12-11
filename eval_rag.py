@@ -402,26 +402,28 @@ def report_gate(name, scores, items, threshold):
 
 
 def cmd_gate(args):
+    wanted = ["reranker", "gemma"] if args.gate == "both" else [args.gate]
+    thresholds = {g: args.gate_threshold if args.gate_threshold is not None else G.load_threshold(g, args.calibration)
+                  for g in wanted}  # fail fast, before the slow retrieval
     index = rag.make_index(args)
     items = gate_items(index, args)
     n_pos = sum(it[2] for it in items)
     print(f"{len(items)} hand-written test cases: {n_pos} answerable, {len(items) - n_pos} not answerable "
           f"(threshold calibrated on separate validation data)")
     out = {}
-    if args.gate in ("reranker", "both"):
+    if "reranker" in wanted:
         if index.reranker is None:
             raise SystemExit("The reranker gate needs the re-ranker (do not use --no_rerank).")
-        thr = args.gate_threshold if args.gate_threshold is not None else G.load_threshold("reranker", args.calibration)
-        out["reranker"] = report_gate("reranker gate", [it[4] for it in items], items, thr)
-    if args.gate in ("gemma", "both"):
-        thr = args.gate_threshold if args.gate_threshold is not None else G.load_threshold("gemma", args.calibration)
-        gate = G.GemmaGate(args.gate_model, args.gate_adapter, thr)
+        out["reranker"] = report_gate("reranker gate", [it[4] for it in items], items, thresholds["reranker"])
+    if "gemma" in wanted:
+        gate = G.GemmaGate(args.gate_model, args.gate_adapter, thresholds["gemma"])
         scores = []
         for n, it in enumerate(items, 1):
             scores.append(gate.score(it[0], it[1]))
             if n % 20 == 0:
                 print(f"  scored {n}/{len(items)}", flush=True)
-        out["gemma"] = report_gate("gemma gate" + (f" + {args.gate_adapter}" if args.gate_adapter else " (no adapter)"), scores, items, thr)
+        out["gemma"] = report_gate("gemma gate" + (f" + {args.gate_adapter}" if args.gate_adapter else " (no adapter)"),
+                                   scores, items, thresholds["gemma"])
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
     (Path(args.out_dir) / "gate.json").write_text(json.dumps(out, indent=1))
     print(f"\nDetails: {Path(args.out_dir) / 'gate.json'}")
