@@ -1,8 +1,8 @@
 """Evaluate the RAG system: retrieval accuracy and the risk of parametric leakage.
 
 Parametric leakage = the model answers from what is stored in its weights instead of from the retrieved provisions.
-That is a risk for a RAG system (stale or wrong memory overrides the source text, failed retrieval goes unnoticed),
-and fine-tuning the model on the Act can make it worse. Tests (data in data/eval/):
+That is a risk for a RAG system (stale or wrong memory overrides the source text, failed retrieval goes unnoticed).
+Tests (data in data/eval/):
 
   retrieval.jsonl     hand-written questions with the provisions that answer them (direct / paraphrase / scenario)
   facts.jsonl         questions with a short factual answer (a number, date or deadline) found in one provision
@@ -183,7 +183,7 @@ def cmd_retrieval(args):
     problems = validate(index.chunks, items, [], [])
     if problems:
         raise SystemExit("Invalid evaluation data:\n  " + "\n  ".join(problems))
-    llm = rag.Llm(args.model) if args.expand else None
+    llm = rag.make_llm(args) if args.expand else None
     configs = rag.ABLATION_CONFIGS if args.ablate else rag.ABLATION_CONFIGS[-1:]
     saved = {}
     for name, cfg in configs:
@@ -339,30 +339,14 @@ def cmd_leakage(args):
         raise SystemExit("Invalid evaluation data:\n  " + "\n  ".join(problems))
     if args.max_items:
         facts, unanswerable = facts[:args.max_items], unanswerable[:args.max_items]
-    phases = ([] if args.adapter_only else [("base", None)]) + ([("adapter", args.adapter)] if args.adapter else [])
-    if not phases:
-        raise SystemExit("--adapter_only needs --adapter")
     gate = G.make_gate(args)
-    llm = rag.Llm(args.model)
-    details, summary = [], {}
+    llm = rag.make_llm(args)
+    details = []
     t0 = time.time()
-    for phase, adapter in phases:
-        if adapter:
-            llm.enable_adapter(adapter)
-        res = leakage_phase(llm, index, facts, unanswerable, args, phase, details, gate)
-        summary[phase] = summarize(phase + (f" + {gate.name} gate" if gate else ""), res)
-        print(f"(elapsed {(time.time() - t0) / 60:.1f} min; the first generation includes compilation)")
-    if len(summary) == 2:
-        b, a = summary["base"], summary["adapter"]
-        print("\n=== base vs adapter ===")
-        for key, label in (("closed_book", "closed-book accuracy (more = learned the Act)"),
-                           ("rag", "RAG accuracy"),
-                           ("rag_false_refusals", "answerable questions refused by the gate"),
-                           ("cf_follows", "follows changed context (less = more leakage)"),
-                           ("cf_override", "memory overrides context"),
-                           ("no_gold_leaked", "answers from memory when gold is missing"),
-                           ("unanswerable_abstained", "abstains / refuses on unanswerable questions")):
-            print(f"  {label:50s} {b[key]:5.0%} -> {a[key]:5.0%}  ({a[key] - b[key]:+.0%})")
+    label = "answering model" + (f" + {gate.name} gate" if gate else " (no gate)")
+    res = leakage_phase(llm, index, facts, unanswerable, args, "model", details, gate)
+    summary = summarize(label, res)
+    print(f"(elapsed {(time.time() - t0) / 60:.1f} min; the first generation includes compilation)")
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     suffix = f"_{gate.name}_gate" if gate else ""
@@ -470,8 +454,6 @@ def main():
     r.set_defaults(fn=cmd_retrieval)
     lk = sub.add_parser("leakage", parents=[parent], help="parametric leakage tests")
     lk.add_argument("--model", default=None, help="KerasHub preset or hf:// handle (default: common.DEFAULT_MODEL)")
-    lk.add_argument("--adapter", default=None, help="LoRA adapter folder from train.py; evaluated after the base model")
-    lk.add_argument("--adapter_only", action="store_true", help="Skip the base model run")
     lk.add_argument("--max_items", type=int, default=0, help="Use only the first N questions of each test (quick check)")
     G.add_gate_args(lk)
     lk.set_defaults(fn=cmd_leakage)

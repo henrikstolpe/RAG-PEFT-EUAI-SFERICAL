@@ -305,7 +305,13 @@ def chat_prompt(text):
 
 
 class Llm:
-    def __init__(self, model_name, adapter=None):
+    """The answering model: the standard (untuned) instruct model, run locally with KerasHub.
+
+    Everything else (query expansion, answering, the evaluation) only calls `generate(prompt) -> str`, so this class
+    can be replaced by any other client with that one method, for example a call to a vLLM server (see `make_llm`).
+    """
+
+    def __init__(self, model_name):
         import common  # noqa: F401  (sets environment variables before keras is imported)
         import keras_hub
 
@@ -314,20 +320,15 @@ class Llm:
         self.model.compile(sampler="greedy")
         tok = self.model.preprocessor.tokenizer
         self.stop = (tok.token_to_id("<end_of_turn>"), tok.end_token_id)
-        if adapter:
-            self.enable_adapter(adapter)
-
-    def enable_adapter(self, adapter):
-        import common
-
-        cfg = json.loads((Path(adapter) / common.CONFIG_FILE).read_text())
-        self.model.backbone.enable_lora(rank=cfg["lora_rank"], target_layer_names=cfg.get("lora_targets"))
-        self.model.backbone.load_lora_weights(str(Path(adapter) / common.LORA_FILE))
-        self.model.generate_function = None  # force generate() to be rebuilt with the LoRA layers
 
     def generate(self, prompt):
         out = self.model.generate(chat_prompt(prompt), max_length=ANSWER_LENGTH, stop_token_ids=self.stop, strip_prompt=True)
         return out.split("<end_of_turn>")[0].strip()
+
+
+def make_llm(args):
+    """The single place where the answering model is created; replace it to use a different backend."""
+    return Llm(args.model)
 
 
 def expand_question(llm, question, n):
@@ -424,7 +425,7 @@ def cmd_search(args):
 
 def cmd_ask(args):
     index = make_index(args)
-    llm = Llm(args.model, args.adapter)
+    llm = make_llm(args)
     gate = make_gate(args)
     cfg = cfg_from_args(args)
     question = args.question
@@ -522,8 +523,7 @@ def main():
     s.set_defaults(fn=cmd_search)
     a = sub.add_parser("ask", parents=[common_args], help="retrieve and answer with Gemma")
     a.add_argument("question")
-    a.add_argument("--model", default=None, help="KerasHub preset or hf:// handle (default: common.DEFAULT_MODEL)")
-    a.add_argument("--adapter", default=None, help="Optional LoRA adapter folder from train.py")
+    a.add_argument("--model", default=None, help="KerasHub preset or hf:// handle of the answering model (default: common.DEFAULT_MODEL, untuned)")
     a.add_argument("--no_expand", action="store_true", help="Skip LLM query expansion")
     a.add_argument("--expansions", type=int, default=3)
     a.add_argument("--interactive", action="store_true")

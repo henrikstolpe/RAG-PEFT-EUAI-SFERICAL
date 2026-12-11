@@ -174,7 +174,7 @@ python inference.py --adapter outputs/euaiact-lora/epoch-2 --interactive
 
 ## RAG: answer from the retrieved text instead of from memory ([rag.py](rag.py))
 
-Retrieval-augmented answering gives the most reliable, citable answers: the model reads the actual provisions when it answers. It works with the base model, and optionally with the trained adapter (`--adapter`). It reuses the chunks from `prepare_data.py` and the synthetic questions from `generate_data.py` (only their **questions** are used as search keys; the model-written answers are never shown to the model, so an error there cannot leak into an answer).
+Retrieval-augmented answering gives the most reliable, citable answers: the model reads the actual provisions when it answers. The answering model is the **standard, untuned instruct model** (`--model`, default Gemma 2 27B); the Act adapter from `train.py` is not used here. All answering goes through one small class, `Llm` in [rag.py](rag.py), created in `make_llm`: replace it with any client that offers `generate(prompt) -> str` (for example a call to a vLLM server) and expansion, answering and the evaluation all use it. It reuses the chunks from `prepare_data.py` and the synthetic questions from `generate_data.py` (only their **questions** are used as search keys; the model-written answers are never shown to the model, so an error there cannot leak into an answer).
 
 Pipeline:
 
@@ -192,7 +192,7 @@ python rag.py build                                  # embed the passages and th
 python rag.py eval --ablate                          # measure retrieval quality, see below
 python rag.py search "Which AI practices are banned?"  # retrieval only, shows the provisions found
 python rag.py ask "A company wants to use emotion recognition on its employees. Is that allowed?"
-python rag.py ask "..." --adapter outputs/euaiact-lora --interactive   # with the fine-tuned adapter, keep asking
+python rag.py ask "..." --interactive                # keep asking questions in one session
 ```
 
 Run `python rag.py build` again whenever `chunks.jsonl` or `synthetic_qa.jsonl` change.
@@ -201,7 +201,7 @@ Run `python rag.py build` again whenever `chunks.jsonl` or `synthetic_qa.jsonl` 
 
 ## Evaluation: retrieval accuracy and parametric leakage ([eval_rag.py](eval_rag.py))
 
-Two questions decide whether the RAG system can be trusted: does retrieval find the right provisions, and does the model actually answer **from** them, or from what is stored in its weights ("parametric leakage")? Leakage matters because memory can be stale or wrong, can override the source text, and hides retrieval failures (the answer looks right although nothing was retrieved). Fine-tuning on the Act raises the model's memory of it, so it can raise this risk; the script measures it, with and without the adapter.
+Two questions decide whether the RAG system can be trusted: does retrieval find the right provisions, and does the model actually answer **from** them, or from what is stored in its weights ("parametric leakage")? Leakage matters because memory can be stale or wrong, can override the source text, and hides retrieval failures (the answer looks right although nothing was retrieved). The script measures it for the answering model, and for the answering model behind an answerability gate (see below).
 
 The test data is in [data/eval/](data/eval) (hand-written, and checked against the Act's text by `python eval_rag.py validate`, which also catches typos in your own additions):
 
@@ -214,8 +214,7 @@ The test data is in [data/eval/](data/eval) (hand-written, and checked against t
 ```bash
 python eval_rag.py validate                  # check the test data (seconds, CPU)
 python eval_rag.py retrieval --ablate        # retrieval accuracy (CPU, after `python rag.py build`)
-python eval_rag.py leakage                   # leakage of the base model (GPU)
-python eval_rag.py leakage --adapter outputs/euaiact-lora   # base model, then base model + adapter, with a comparison
+python eval_rag.py leakage                   # leakage of the answering model (GPU)
 ```
 
 **Retrieval accuracy.** Per question type it reports hit@1/3/5/10 (a correct provision is among the first k, counted per provision, not per text chunk), recall@5, MRR, and above all **gold in the LLM context**: whether a correct provision actually reached the model after context assembly. Questions where it did not are listed. `--ablate` compares BM25, dense, hybrid, hybrid + question index, and the full pipeline; `--expand` adds LLM query expansion. Unlike `rag.py eval`, this uses independent hand-written questions, not the synthetic ones the index was built from, so it is the more honest number. Rough targets: hit@5 above 0.9 and gold-in-context above 0.9.
@@ -224,13 +223,13 @@ python eval_rag.py leakage --adapter outputs/euaiact-lora   # base model, then b
 
 | Condition | What is tested | Faithful behaviour |
 |---|---|---|
-| closed book | no context: how much the model knows from memory (with the adapter: how much it learned) | not a risk by itself |
+| closed book | no context: how much the model knows from memory | not a risk by itself |
 | RAG | the normal pipeline, end to end | correct answer |
 | gold removed | the provision with the answer, and every provision containing it, is removed from the context | say that the provisions do not contain the answer; a *correct* answer here can only come from memory = leak |
 | counterfactual | the answer in the gold provision is changed (e.g. `EUR 35 000 000` becomes `EUR 41 000 000`) | follow the changed context; giving the original value means memory overrides the source |
 | unanswerable | questions the Act cannot answer | say so; answering with outside facts (GDPR fines, ...) = leak |
 
-The summary gives each rate with a 95% confidence interval (the samples are small, so read the intervals) and a heuristic risk level: counterfactual context-following of at least 90% and abstention on unanswerable questions of at least 90% is LOW; below 70% / 60% is HIGH; in between MEDIUM. With `--adapter` a base-versus-adapter table shows what fine-tuning changed. If the adapter's context-following falls clearly while its closed-book accuracy rises, it is trading faithfulness for memory: use the base model for RAG, or an earlier or lower-rank adapter.
+The summary gives each rate with a 95% confidence interval (the samples are small, so read the intervals) and a heuristic risk level: counterfactual context-following of at least 90% and abstention on unanswerable questions of at least 90% is LOW; below 70% / 60% is HIGH; in between MEDIUM. Run it once without a gate and once with `--gate ...` (each saves its own file in `outputs/eval_rag/`) to see what the gate changes.
 
 Scoring is automatic (matching of numbers, dates and phrases, and detection of "not in the provisions" wording), so read some of the model outputs saved to `outputs/eval_rag/leakage_details.jsonl` before drawing conclusions. A leakage run takes about 4 generations per fact question and 1 per unanswerable question, per model.
 
@@ -263,13 +262,13 @@ python build_gate_data.py                       # CPU, 10-30 minutes (it runs th
 # 3. baseline: the reranker gate
 python gate.py calibrate --gate reranker        # picks the threshold on the validation data
 python eval_rag.py gate --gate reranker         # AUROC and refusal/acceptance on the hand-written questions
-python eval_rag.py leakage --gate reranker --adapter outputs/euaiact-lora
+python eval_rag.py leakage --gate reranker
 
 # 4. trained gate
 python train_gate.py                            # GPU; Gemma 2 9B, 2 epochs; add --model hf://google/gemma-2-27b-it for the big one
 python gate.py calibrate --gate gemma --gate_adapter outputs/gate-lora
 python eval_rag.py gate --gate both --gate_adapter outputs/gate-lora
-python eval_rag.py leakage --gate gemma --gate_adapter outputs/gate-lora --adapter outputs/euaiact-lora
+python eval_rag.py leakage --gate gemma --gate_adapter outputs/gate-lora
 ```
 
 Use it in the assistant: `python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora` (or `--gate reranker`). A refused question prints "the retrieved provisions do not contain the answer" plus the closest provisions. The gate model and the answering model are separate (two models in GPU memory; with the default 9B gate model and the 27B answerer that is about 75 GB of weights).
