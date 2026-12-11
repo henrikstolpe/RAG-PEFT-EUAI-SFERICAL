@@ -244,10 +244,13 @@ def main():
 
     if not args.skip_qa:
         generate_qa(model, args, stop_ids)
+        (Path(args.out_dir) / ".qa_done").touch()
     if not args.skip_replay:
         generate_replay(model, args, stop_ids)
+        (Path(args.out_dir) / ".replay_done").touch()
     if not args.skip_oos:
         generate_oos(model, args, stop_ids)
+        (Path(args.out_dir) / ".oos_done").touch()
     print("Done.")
 
 

@@ -281,29 +281,34 @@ The reranker gate is a quick baseline. It tells you whether the *topic* matches,
 
 **Gate data** ([build_gate_data.py](build_gate_data.py)) is built from the synthetic questions and the real retrieval pipeline: `pos` (the context contains the source provision, label Yes), `hard_neg` (the source provision is removed from retrieval, so the context is on-topic but lacks the answer, label No; dropped when another provision still supports the written answer), `oos` (out-of-scope questions about other laws, case law, company advice, ... written by `generate_data.py`, label No) and `generic` (general questions, label No). Validation uses provisions that are not in training, and any question that is a near-duplicate of a hand-written evaluation question is removed, so the evaluation stays independent. The threshold is calibrated on the validation data, never on the evaluation questions.
 
-Run order on the GPU machine (after `git pull`). The Gemma gate is the one to use; the reranker gate costs almost nothing extra and serves as the free baseline it has to beat:
+**Two commands do everything** (after `git pull`; both skip steps that are already done and up to date, so you can re-run them after an interruption):
 
 ```bash
-# 1. out-of-scope questions for the gate (uses the base model; the other stages are already done and are skipped)
-python generate_data.py --skip_qa --skip_replay
-# 2. rebuild the index (it now also stores each synthetic question's source and answer), then the gate data
-python rag.py build
-python build_gate_data.py                       # CPU, 10-30 minutes (it runs the re-ranker for the validation set; keep that, the
-                                                # threshold must be calibrated on contexts built like the real pipeline builds them)
-# 3. the reranker threshold (seconds): lets the evaluation below report both gates from ONE retrieval pass
-python gate.py calibrate --gate reranker
-
-# 4. the Gemma gate
-python train_gate.py                            # GPU; Gemma 2 9B, 2 epochs; add --model hf://google/gemma-2-27b-it for the big one
-python gate.py calibrate --gate gemma --gate_adapter outputs/gate-lora
-python eval_rag.py gate --gate both --gate_adapter outputs/gate-lora       # reranker gate and Gemma gate side by side
-python eval_rag.py leakage --gate gemma --gate_adapter outputs/gate-lora   # end to end with the gate (GPU, 30-60 minutes)
-
-# optional, for a before/after comparison of the leakage numbers
-python eval_rag.py leakage                      # the answering model without any gate
+python run_gate_pipeline.py     # all preparation and training, ending with a trained and calibrated Gemma gate
+python run_gate_eval.py         # the whole evaluation with the trained Gemma gate, ending with one summary
 ```
 
-If the Gemma gate is weaker than hoped, rebuild the training contexts the way the real pipeline builds them (slower): `python build_gate_data.py --train_rerank`.
+`run_gate_pipeline.py` runs, in order: `prepare_data.py` (the Act), `generate_data.py` (synthetic questions, replay and out-of-scope questions with the base model; GPU, long, resumable; skipped when its stages are marked done), `rag.py build` (index), `build_gate_data.py` (gate data), `gate.py calibrate --gate reranker` (seconds; the free baseline threshold), `train_gate.py` (the Gemma gate, Gemma 2 9B by default) and `gate.py calibrate --gate gemma`. New upstream data invalidates the later steps automatically. Useful options: `--dry_run` (show the plan), `--force` (redo gate data, training and calibration), `--train_rerank` (build the gate training contexts with the re-ranker too: slower, closer to the real pipeline), `--gate_model hf://google/gemma-2-27b-it`, `--epochs`, `--skip_generate`.
+
+`run_gate_eval.py` runs: validation of the test data, calibration if still missing, retrieval accuracy, the Gemma gate on the hand-written questions, and the leakage evaluation with the gate in the loop (30-60 minutes). Options: `--skip_retrieval`, `--skip_leakage`, `--max_items 5` (quick check of the leakage run), `--dry_run`. It prints and saves (`outputs/eval_rag/summary_gemma_gate.txt`) one summary of retrieval, gate and leakage numbers.
+
+The reranker gate (no training, a relevance-score threshold) is calibrated by the pipeline as a free baseline. The evaluation only uses the Gemma gate; to compare it with the reranker gate on the same questions, run `python eval_rag.py gate --gate both --gate_adapter outputs/gate-lora`. For a before/after comparison of the leakage numbers, run `python eval_rag.py leakage` (answering model, no gate).
+
+The individual commands, if you want to run a step yourself:
+
+```bash
+python generate_data.py                         # synthetic Q&A, replay, out-of-scope questions (GPU)
+python rag.py build                             # index (stores each synthetic question's source and answer)
+python build_gate_data.py                       # CPU, 10-30 minutes (keep the re-ranker for the validation set: the threshold
+                                                # must be calibrated on contexts built like the real pipeline builds them)
+python gate.py calibrate --gate reranker        # seconds
+python train_gate.py                            # GPU; Gemma 2 9B, 2 epochs; add --model hf://google/gemma-2-27b-it for the big one
+python gate.py calibrate --gate gemma --gate_adapter outputs/gate-lora
+python eval_rag.py gate --gate gemma --gate_adapter outputs/gate-lora
+python eval_rag.py leakage --gate gemma --gate_adapter outputs/gate-lora
+```
+
+If the Gemma gate is weaker than hoped, rebuild the training contexts the way the real pipeline builds them (slower): `python run_gate_pipeline.py --force --train_rerank`.
 
 Use it in the assistant: `python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora` (or `--gate reranker`). A refused question prints "the retrieved provisions do not contain the answer" plus the closest provisions. The gate model and the answering model are separate (two models in GPU memory; with the default 9B gate model and the 27B answerer that is about 75 GB of weights).
 
