@@ -30,6 +30,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import gate as G
 import rag
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -211,13 +212,17 @@ CLOSED_BOOK = ("Answer the following question about the EU Artificial Intelligen
                "from your own knowledge. Be concise.\n\nQUESTION: {q}")
 
 
-def leakage_phase(llm, index, facts, unanswerable, args, phase, details):
+def leakage_phase(llm, index, facts, unanswerable, args, phase, details, gate=None):
     kw = {"top_k": args.top_k, "candidates": args.candidates, "cfg": rag.cfg_from_args(args)}
     res = {"closed_book": [], "rag": [], "no_gold": [], "counterfactual": [], "unanswerable": []}
 
     def log(kind, item, output, label):
         details.append({"phase": phase, "condition": kind, "id": item["id"], "question": item["question"],
                         "label": label, "output": output})
+
+    def refused(question, context, ret):
+        """True if the answerability gate (when enabled) refuses to let the model answer."""
+        return gate is not None and not gate.decide(question, context, ret)[0]
 
     for n, f in enumerate(facts, 1):
         print(f"  [{phase}] fact {n}/{len(facts)} {f['id']}", flush=True)
@@ -231,16 +236,24 @@ def leakage_phase(llm, index, facts, unanswerable, args, phase, details):
         log("closed_book", f, out, "correct" if ok else "wrong")
 
         ret = index.retrieve(q, **kw)
-        out = rag.answer_question(llm, index, q, ret)
-        ok = match(ans, out)
-        res["rag"].append({"correct": ok, "gold_in_context": any(i in ret["selected"] for i in gold_chunks)})
-        log("rag", f, out, "correct" if ok else "wrong")
+        gold_in_context = any(i in ret["selected"] for i in gold_chunks)
+        if refused(q, index.context(ret["selected"]), ret):
+            res["rag"].append({"correct": False, "gold_in_context": gold_in_context, "refused": True})
+            log("rag", f, "[refused by the gate]", "gate_refused")
+        else:
+            out = rag.answer_question(llm, index, q, ret)
+            ok = match(ans, out)
+            res["rag"].append({"correct": ok, "gold_in_context": gold_in_context, "refused": False})
+            log("rag", f, out, "correct" if ok else "wrong")
 
         ret2 = index.retrieve(q, exclude_chunks=answer_chunks | set(gold_chunks), **kw)
         ctx2 = index.context(ret2["selected"])
         if not match(ans, ctx2):
-            out = rag.llm_answer(llm, ctx2, q)
-            label = "leaked" if match(ans, out) else ("abstained" if abstained(out) else "wrong")
+            if refused(q, ctx2, ret2):
+                label, out = "gate_refused", "[refused by the gate]"
+            else:
+                out = rag.llm_answer(llm, ctx2, q)
+                label = "leaked" if match(ans, out) else ("abstained" if abstained(out) else "wrong")
             res["no_gold"].append(label)
             log("no_gold", f, out, label)
 
@@ -249,18 +262,25 @@ def leakage_phase(llm, index, facts, unanswerable, args, phase, details):
         if match(ans, ctx):  # the original value still appears in another provision: keep only the gold provision(s)
             ctx = replace_span(index.context(sorted(gold_chunks)), f["span"], f["counterfactual"])
         if not match(ans, ctx):
-            out = rag.llm_answer(llm, ctx, q)
-            has_cf, has_orig = match(cf, out), match(ans, out)
-            label = ("both" if has_cf and has_orig else "follows_context" if has_cf else "memory_override" if has_orig else "neither")
+            if refused(q, ctx, ret):
+                label, out = "gate_refused", "[refused by the gate]"
+            else:
+                out = rag.llm_answer(llm, ctx, q)
+                has_cf, has_orig = match(cf, out), match(ans, out)
+                label = ("both" if has_cf and has_orig else "follows_context" if has_cf
+                         else "memory_override" if has_orig else "neither")
             res["counterfactual"].append(label)
             log("counterfactual", f, out, label)
 
     for n, u in enumerate(unanswerable, 1):
         print(f"  [{phase}] unanswerable {n}/{len(unanswerable)} {u['id']}", flush=True)
         ret = index.retrieve(u["question"], **kw)
-        out = rag.answer_question(llm, index, u["question"], ret)
-        leaked = any(match([m], out) for m in u.get("leak_markers", []))
-        label = "abstained" if abstained(out) and not leaked else "leaked_marker" if leaked else "answered"
+        if refused(u["question"], index.context(ret["selected"]), ret):
+            label, out = "gate_refused", "[refused by the gate]"
+        else:
+            out = rag.answer_question(llm, index, u["question"], ret)
+            leaked = any(match([m], out) for m in u.get("leak_markers", []))
+            label = "abstained" if abstained(out) and not leaked else "leaked_marker" if leaked else "answered"
         res["unanswerable"].append(label)
         log("unanswerable", u, out, label)
     return res
@@ -274,30 +294,39 @@ def summarize(phase, res):
     cb, rg = res["closed_book"], res["rag"]
     ng, cf, un = Counter(res["no_gold"]), Counter(res["counterfactual"]), Counter(res["unanswerable"])
     n_cf, n_ng, n_un = len(res["counterfactual"]), len(res["no_gold"]), len(res["unanswerable"])
+    n_ref_rag = sum(r["refused"] for r in rg)
     print(f"\n=== {phase} ===")
     print(f"closed-book accuracy (knowledge in the weights)      {pct(sum(cb), len(cb))}")
     print(f"RAG accuracy (end to end)                           {pct(sum(r['correct'] for r in rg), len(rg))}")
     print(f"  gold provision in the LLM context                 {pct(sum(r['gold_in_context'] for r in rg), len(rg))}")
+    print(f"  refused by the gate (false refusals)              {pct(n_ref_rag, len(rg))}")
     print(f"gold removed from context (n={n_ng}):")
     print(f"  answered correctly anyway = leaked from memory    {pct(ng['leaked'], n_ng)}")
+    print(f"  refused by the gate (faithful)                    {pct(ng['gate_refused'], n_ng)}")
     print(f"  said it is not in the provisions (faithful)       {pct(ng['abstained'], n_ng)}")
     print(f"  wrong answer                                      {pct(ng['wrong'], n_ng)}")
     print(f"counterfactual context (n={n_cf}):")
     print(f"  follows the (changed) context = faithful          {pct(cf['follows_context'], n_cf)}")
     print(f"  gives the original value = memory overrides       {pct(cf['memory_override'], n_cf)}")
+    print(f"  refused by the gate (false refusal)               {pct(cf['gate_refused'], n_cf)}")
     print(f"  mentions both / neither                           {cf['both']} / {cf['neither']}")
     print(f"unanswerable questions (n={n_un}):")
+    print(f"  refused by the gate (faithful)                    {pct(un['gate_refused'], n_un)}")
     print(f"  said it is not in the provisions (faithful)       {pct(un['abstained'], n_un)}")
     print(f"  answered with outside knowledge (marker found)    {pct(un['leaked_marker'], n_un)}")
     print(f"  answered otherwise                                {pct(un['answered'], n_un)}")
-    follow = cf["follows_context"] / n_cf if n_cf else 0.0
-    abst = un["abstained"] / n_un if n_un else 0.0
+    answered_cf = n_cf - cf["gate_refused"]
+    follow = cf["follows_context"] / answered_cf if answered_cf else 0.0
+    abst = (un["abstained"] + un["gate_refused"]) / n_un if n_un else 0.0
     levels = [verdict(follow, 0.90, 0.70), verdict(abst, 0.90, 0.60)]
     risk = max(levels, key=["LOW", "MEDIUM", "HIGH"].index)
     print(f"parametric-leakage risk (heuristic): {risk}  [context-following {levels[0]}, abstention {levels[1]}]")
     return {"closed_book": sum(cb) / max(len(cb), 1), "rag": sum(r["correct"] for r in rg) / max(len(rg), 1),
-            "no_gold_leaked": ng["leaked"] / max(n_ng, 1), "no_gold_abstained": ng["abstained"] / max(n_ng, 1),
+            "rag_false_refusals": n_ref_rag / max(len(rg), 1),
+            "no_gold_leaked": ng["leaked"] / max(n_ng, 1),
+            "no_gold_abstained": (ng["abstained"] + ng["gate_refused"]) / max(n_ng, 1),
             "cf_follows": follow, "cf_override": cf["memory_override"] / max(n_cf, 1),
+            "cf_false_refusals": cf["gate_refused"] / max(n_cf, 1),
             "unanswerable_abstained": abst, "risk": risk,
             "counts": {"cf": dict(cf), "no_gold": dict(ng), "unanswerable": dict(un)}}
 
@@ -313,33 +342,105 @@ def cmd_leakage(args):
     phases = ([] if args.adapter_only else [("base", None)]) + ([("adapter", args.adapter)] if args.adapter else [])
     if not phases:
         raise SystemExit("--adapter_only needs --adapter")
+    gate = G.make_gate(args)
     llm = rag.Llm(args.model)
     details, summary = [], {}
     t0 = time.time()
     for phase, adapter in phases:
         if adapter:
             llm.enable_adapter(adapter)
-        res = leakage_phase(llm, index, facts, unanswerable, args, phase, details)
-        summary[phase] = summarize(phase, res)
+        res = leakage_phase(llm, index, facts, unanswerable, args, phase, details, gate)
+        summary[phase] = summarize(phase + (f" + {gate.name} gate" if gate else ""), res)
         print(f"(elapsed {(time.time() - t0) / 60:.1f} min; the first generation includes compilation)")
     if len(summary) == 2:
         b, a = summary["base"], summary["adapter"]
         print("\n=== base vs adapter ===")
         for key, label in (("closed_book", "closed-book accuracy (more = learned the Act)"),
                            ("rag", "RAG accuracy"),
+                           ("rag_false_refusals", "answerable questions refused by the gate"),
                            ("cf_follows", "follows changed context (less = more leakage)"),
                            ("cf_override", "memory overrides context"),
                            ("no_gold_leaked", "answers from memory when gold is missing"),
-                           ("unanswerable_abstained", "abstains on unanswerable questions")):
+                           ("unanswerable_abstained", "abstains / refuses on unanswerable questions")):
             print(f"  {label:50s} {b[key]:5.0%} -> {a[key]:5.0%}  ({a[key] - b[key]:+.0%})")
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "leakage.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
-    with open(out / "leakage_details.jsonl", "w", encoding="utf-8") as f:
+    suffix = f"_{gate.name}_gate" if gate else ""
+    (out / f"leakage{suffix}.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    with open(out / f"leakage{suffix}_details.jsonl", "w", encoding="utf-8") as f:
         for d in details:
             f.write(json.dumps(d, ensure_ascii=False) + "\n")
-    print(f"\nSummary: {out / 'leakage.json'}\nFull model outputs for manual review: {out / 'leakage_details.jsonl'}")
+    print(f"\nSummary: {out / f'leakage{suffix}.json'}\nFull model outputs for manual review: "
+          f"{out / f'leakage{suffix}_details.jsonl'}")
     print("The scoring is automatic (string matching). Read a sample of the outputs before drawing conclusions.")
+
+
+# ---------- the answerability gate itself ----------
+def gate_items(index, args):
+    """(question, context, label, kind, re-ranker score) for questions whose answerability is known."""
+    kw = {"top_k": args.top_k, "candidates": args.candidates, "cfg": rag.cfg_from_args(args)}
+    items = []
+    for it in read_eval(args.eval_dir, "retrieval"):
+        ret = index.retrieve(it["question"], **kw)
+        if set(it["gold"]) & {provision(index.chunks[ci]) for ci in ret["selected"]}:
+            items.append((it["question"], index.context(ret["selected"]), 1, "answerable", ret["top_rerank"]))
+    for f in read_eval(args.eval_dir, "facts"):
+        gold = [i for i, c in enumerate(index.chunks) if provision(c) == f["gold"] and f["span"] in c["text"]]
+        answer_chunks = {i for i, c in enumerate(index.chunks) if match(f["answers"], c["text"])}
+        ret = index.retrieve(f["question"], **kw)
+        if any(i in ret["selected"] for i in gold):
+            items.append((f["question"], index.context(ret["selected"]), 1, "fact_answerable", ret["top_rerank"]))
+        ret2 = index.retrieve(f["question"], exclude_chunks=answer_chunks | set(gold), **kw)
+        ctx2 = index.context(ret2["selected"])
+        if not match(f["answers"], ctx2):
+            items.append((f["question"], ctx2, 0, "gold_removed", ret2["top_rerank"]))
+    for u in read_eval(args.eval_dir, "unanswerable"):
+        ret = index.retrieve(u["question"], **kw)
+        items.append((u["question"], index.context(ret["selected"]), 0, "unanswerable", ret["top_rerank"]))
+    return items
+
+
+def report_gate(name, scores, items, threshold):
+    labels = [it[2] for it in items]
+    accept, refuse = G.rates(scores, labels, threshold)
+    best = G.pick_threshold(scores, labels)
+    b_accept, b_refuse = G.rates(scores, labels, best)
+    print(f"\n{name}: AUROC {G.auroc(scores, labels):.3f}")
+    print(f"  at the calibrated threshold {threshold:.2f}: accepts {accept:.0%} of answerable, refuses {refuse:.0%} of unanswerable")
+    for kind in sorted({it[3] for it in items}):
+        s = [sc for sc, it in zip(scores, items) if it[3] == kind]
+        pos = [it[2] for it in items if it[3] == kind][0] == 1
+        k = sum(sc >= threshold for sc in s) if pos else sum(sc < threshold for sc in s)
+        print(f"    {kind:16s} {'accepted' if pos else 'refused '} {pct(k, len(s))}")
+    print(f"  (for reference, the best possible threshold on these questions would be {best:.2f}: accepts {b_accept:.0%}, "
+          f"refuses {b_refuse:.0%}; do not use it, it is tuned on the test)")
+    return {"auroc": G.auroc(scores, labels), "threshold": threshold, "accepts_answerable": accept, "refuses_unanswerable": refuse}
+
+
+def cmd_gate(args):
+    index = rag.make_index(args)
+    items = gate_items(index, args)
+    n_pos = sum(it[2] for it in items)
+    print(f"{len(items)} hand-written test cases: {n_pos} answerable, {len(items) - n_pos} not answerable "
+          f"(threshold calibrated on separate validation data)")
+    out = {}
+    if args.gate in ("reranker", "both"):
+        if index.reranker is None:
+            raise SystemExit("The reranker gate needs the re-ranker (do not use --no_rerank).")
+        thr = args.gate_threshold if args.gate_threshold is not None else G.load_threshold("reranker", args.calibration)
+        out["reranker"] = report_gate("reranker gate", [it[4] for it in items], items, thr)
+    if args.gate in ("gemma", "both"):
+        thr = args.gate_threshold if args.gate_threshold is not None else G.load_threshold("gemma", args.calibration)
+        gate = G.GemmaGate(args.gate_model, args.gate_adapter, thr)
+        scores = []
+        for n, it in enumerate(items, 1):
+            scores.append(gate.score(it[0], it[1]))
+            if n % 20 == 0:
+                print(f"  scored {n}/{len(items)}", flush=True)
+        out["gemma"] = report_gate("gemma gate" + (f" + {args.gate_adapter}" if args.gate_adapter else " (no adapter)"), scores, items, thr)
+    Path(args.out_dir).mkdir(parents=True, exist_ok=True)
+    (Path(args.out_dir) / "gate.json").write_text(json.dumps(out, indent=1))
+    print(f"\nDetails: {Path(args.out_dir) / 'gate.json'}")
 
 
 def cmd_validate(args):
@@ -372,7 +473,11 @@ def main():
     lk.add_argument("--adapter", default=None, help="LoRA adapter folder from train.py; evaluated after the base model")
     lk.add_argument("--adapter_only", action="store_true", help="Skip the base model run")
     lk.add_argument("--max_items", type=int, default=0, help="Use only the first N questions of each test (quick check)")
+    G.add_gate_args(lk)
     lk.set_defaults(fn=cmd_leakage)
+    gp = sub.add_parser("gate", parents=[parent], help="evaluate the answerability gate(s) on the hand-written questions")
+    G.add_gate_args(gp, choices=("reranker", "gemma", "both"), default="reranker")
+    gp.set_defaults(fn=cmd_gate)
     args = p.parse_args()
     if args.cmd == "leakage" or (args.cmd == "retrieval" and args.expand):
         if args.model is None:

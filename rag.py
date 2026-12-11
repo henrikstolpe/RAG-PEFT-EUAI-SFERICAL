@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from gate import add_gate_args, make_gate
 from prepare_data import split_paragraphs
 
 STOP = set("a an and are as at be by for from has have in is it its of on or that the their this to was were which "
@@ -152,7 +153,8 @@ class RagIndex:
         for r in read_jsonl(data_dir / "synthetic_qa.jsonl"):
             idxs = unit_chunk_indices(r["unit"], chunk_ids, chunks)
             if idxs:
-                questions.append({"question": r["question"], "chunks": idxs, "source": r["source"]})
+                questions.append({"question": r["question"], "chunks": idxs, "source": r["source"],
+                                  "unit": r["unit"], "answer": r["answer"]})
         print(f"{len(chunks)} chunks, {len(passages)} passages, {len(questions)} synthetic questions")
         if not questions:
             print("NOTE: no synthetic_qa.jsonl found; the index uses the Act's text only (run generate_data.py for better recall).")
@@ -249,11 +251,11 @@ class RagIndex:
         cand = list(dict.fromkeys(order[:candidates] + pinned))
 
         final = {ci: fused[ci] for ci in cand}
+        best = {}  # best re-ranker score per candidate chunk (cross-encoder logits; higher = more relevant)
         if cfg["rerank"] and self.reranker is not None and cand:
             cand_set = set(cand)
             pairs = [(p["chunk"], p["text"]) for p in self.passages if p["chunk"] in cand_set]
             scores = self.reranker.score(question, [t for _, t in pairs])
-            best = {}
             for (ci, _), s in zip(pairs, scores):
                 best[ci] = max(best.get(ci, -1e9), float(s))
             rerank_rank = {ci: r for r, ci in enumerate(sorted(best, key=lambda i: -best[i]))}
@@ -280,7 +282,9 @@ class RagIndex:
                     if o["kind"] == c["kind"] and o["number"] == c["number"] and words + chunk_words(o) <= context_words:
                         selected.append(nb)
                         words += chunk_words(o)
-        return {"ranking": ranking, "selected": sorted(selected), "scores": final, "evidence": evidence}
+        scored = [best[ci] for ci in selected if ci in best]
+        return {"ranking": ranking, "selected": sorted(selected), "scores": final, "evidence": evidence,
+                "rerank_best": best, "top_rerank": max(scored) if scored else None}
 
     def context(self, selected):
         blocks = []
@@ -421,6 +425,7 @@ def cmd_search(args):
 def cmd_ask(args):
     index = make_index(args)
     llm = Llm(args.model, args.adapter)
+    gate = make_gate(args)
     cfg = cfg_from_args(args)
     question = args.question
     while True:
@@ -429,6 +434,19 @@ def cmd_ask(args):
             print("Query expansion:\n" + "\n".join(f"  [{k}] {t}" for t, k in expansions))
         ret = index.retrieve(question, expansions, top_k=args.top_k, candidates=args.candidates, cfg=cfg)
         print_retrieval(index, ret, show_text=False)
+        if gate is not None:
+            ok, score = gate.decide(question, index.context(ret["selected"]), ret)
+            print(f"Answerability gate ({gate.name}): score {score:.2f}, threshold {gate.threshold:.2f} -> "
+                  f"{'answerable' if ok else 'NOT answerable'}")
+            if not ok:
+                print("\nThe retrieved provisions do not contain the answer to this question, so no answer is given. "
+                      "The closest provisions are listed above.\n")
+                if not args.interactive:
+                    break
+                question = input("\nQuestion (empty to quit): ").strip()
+                if not question:
+                    break
+                continue
         answer = answer_question(llm, index, question, ret)
         print(f"\n{answer}\n")
         for w in check_answer(index, answer, ret["selected"]):
@@ -509,6 +527,7 @@ def main():
     a.add_argument("--no_expand", action="store_true", help="Skip LLM query expansion")
     a.add_argument("--expansions", type=int, default=3)
     a.add_argument("--interactive", action="store_true")
+    add_gate_args(a)
     a.set_defaults(fn=cmd_ask)
     e = sub.add_parser("eval", parents=[common_args], help="retrieval quality on synthetic questions")
     e.add_argument("--n", type=int, default=100)

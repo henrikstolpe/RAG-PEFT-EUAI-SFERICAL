@@ -104,8 +104,8 @@ def tokenize_samples(pre, samples, max_length):
     return d
 
 
-def make_buckets(max_length):
-    return sorted(set(list(range(256, max_length, 256)) + [max_length]))
+def make_buckets(max_length, step=256):
+    return sorted(set(list(range(step, max_length, step)) + [max_length]))
 
 
 def plan_batches(data, indices, budget, buckets, rng):

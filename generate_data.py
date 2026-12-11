@@ -157,6 +157,41 @@ def generate_replay(model, args, stop_ids):
         print(f"  replay {start + len(outs)}/{len(prompts)} (kept {kept})", flush=True)
 
 
+OOS_TOPICS = [
+    "the GDPR and how it interacts with AI systems", "the Digital Services Act", "the Digital Markets Act",
+    "the NIS2 Directive and cybersecurity obligations", "the Data Act and data sharing", "the Cyber Resilience Act",
+    "the revised Product Liability Directive and AI liability", "how individual EU Member States implement and enforce AI rules",
+    "court cases, case law and enforcement statistics", "company-specific compliance advice, costs and consulting",
+    "technical standards such as ISO/IEC, CEN and CENELEC", "AI regulation in the United States, the UK and China",
+    "the history, politics and lobbying around the AI Act", "how machine learning and large language models work technically",
+    "non-legal questions about artificial intelligence products and companies",
+]
+
+
+def generate_oos(model, args, stop_ids):
+    """Questions that look like AI Act questions but cannot be answered from the Act: negatives for the gate."""
+    out_path = Path(args.out_dir) / "oos_questions.jsonl"
+    done = {(r["topic"], r["round"]) for r in read_jsonl(out_path)}
+    todo = [(t, k) for t in OOS_TOPICS for k in range(args.oos_rounds) if (t, k) not in done]
+    print(f"Out-of-scope questions: {len(todo)} requests to do ({len(done)} already done)", flush=True)
+    prompts = [chat_prompt(
+        f"Write 12 diverse questions that a user might ask a chatbot about {t}, in the context of EU AI regulation. "
+        f"The questions must NOT be answerable from the text of the EU AI Act (Regulation (EU) 2024/1689) alone. "
+        f"Vary the style: short and long, practical and theoretical. Write one question per line, without numbering "
+        f"and without any other text.") for t, _ in todo]
+    seen = {r["question"] for r in read_jsonl(out_path)}
+    for start, outs in batched_generate(model, prompts, args.batch_size, args.replay_max_length, stop_ids):
+        rows = []
+        for (topic, k), o in zip(todo[start:start + len(outs)], outs):
+            for line in o.split("<end_of_turn>")[0].splitlines():
+                q = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip()
+                if q.endswith("?") and 20 <= len(q) <= 250 and q not in seen:
+                    seen.add(q)
+                    rows.append({"topic": topic, "round": k, "question": q})
+        append_jsonl(out_path, rows)
+        print(f"  out-of-scope {start + len(outs)}/{len(todo)} (+{len(rows)} questions)", flush=True)
+
+
 def write_general_val(args):
     out_path = Path(args.out_dir) / "general_human_val.jsonl"
     if out_path.exists():
@@ -191,6 +226,8 @@ def main():
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--skip_qa", action="store_true")
     p.add_argument("--skip_replay", action="store_true")
+    p.add_argument("--skip_oos", action="store_true", help="Skip the out-of-scope questions used to train the answerability gate")
+    p.add_argument("--oos_rounds", type=int, default=4, help="Generations per out-of-scope topic (12 questions each)")
     p.add_argument("--seed", type=int, default=42)
     args = p.parse_args()
 
@@ -209,6 +246,8 @@ def main():
         generate_qa(model, args, stop_ids)
     if not args.skip_replay:
         generate_replay(model, args, stop_ids)
+    if not args.skip_oos:
+        generate_oos(model, args, stop_ids)
     print("Done.")
 
 

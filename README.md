@@ -236,6 +236,52 @@ Scoring is automatic (matching of numbers, dates and phrases, and detection of "
 
 Limits of the test: it uses one language and one source text, the questions are about explicit facts rather than long legal reasoning, and a model that is merely good at spotting tricks can pass without being faithful in general. Add your own questions to the files in `data/eval/` and run `validate`.
 
+## Answerability gate: refuse when the retrieved provisions cannot answer
+
+The leakage evaluation showed that the model sometimes answers from memory when retrieval fails or the question is out of scope. A **gate** sits between retrieval and the answering model and decides: *can this question be answered from these provisions?* If not, the system says so (and shows the closest provisions) instead of letting the model fill the gap from its weights. The gate does **not** fix the case where the context does contain the answer but the model still prefers its remembered value (the "memory overrides context" number of the leakage evaluation).
+
+Two gates, both scoring *higher = more answerable* with the decision `score >= threshold` ([gate.py](gate.py)):
+
+| Gate | How | Cost |
+|---|---|---|
+| `reranker` | the best cross-encoder relevance score among the retrieved provisions; no training | CPU, free |
+| `gemma` | a Gemma model with a LoRA adapter ([train_gate.py](train_gate.py)) reads the question and the provisions and answers Yes/No; the score is logit(Yes) - logit(No) | one extra forward pass (the default gate model is Gemma 2 9B) |
+
+The reranker gate is a quick baseline. It tells you whether the *topic* matches, so it is weak on the hard case: the right article is retrieved but the specific fact is missing. The Gemma gate reads the actual wording and is trained on exactly that case.
+
+**Gate data** ([build_gate_data.py](build_gate_data.py)) is built from the synthetic questions and the real retrieval pipeline: `pos` (the context contains the source provision, label Yes), `hard_neg` (the source provision is removed from retrieval, so the context is on-topic but lacks the answer, label No; dropped when another provision still supports the written answer), `oos` (out-of-scope questions about other laws, case law, company advice, ... written by `generate_data.py`, label No) and `generic` (general questions, label No). Validation uses provisions that are not in training, and any question that is a near-duplicate of a hand-written evaluation question is removed, so the evaluation stays independent. The threshold is calibrated on the validation data, never on the evaluation questions.
+
+Run order on the GPU machine (after `git pull`):
+
+```bash
+# 1. out-of-scope questions for the gate (uses the base model; the other stages are already done and are skipped)
+python generate_data.py --skip_qa --skip_replay
+# 2. rebuild the index (it now also stores each synthetic question's source and answer), then the gate data
+python rag.py build
+python build_gate_data.py                       # CPU, 10-30 minutes (it runs the re-ranker for the validation set)
+
+# 3. baseline: the reranker gate
+python gate.py calibrate --gate reranker        # picks the threshold on the validation data
+python eval_rag.py gate --gate reranker         # AUROC and refusal/acceptance on the hand-written questions
+python eval_rag.py leakage --gate reranker --adapter outputs/euaiact-lora
+
+# 4. trained gate
+python train_gate.py                            # GPU; Gemma 2 9B, 2 epochs; add --model hf://google/gemma-2-27b-it for the big one
+python gate.py calibrate --gate gemma --gate_adapter outputs/gate-lora
+python eval_rag.py gate --gate both --gate_adapter outputs/gate-lora
+python eval_rag.py leakage --gate gemma --gate_adapter outputs/gate-lora --adapter outputs/euaiact-lora
+```
+
+Use it in the assistant: `python rag.py ask "..." --gate gemma --gate_adapter outputs/gate-lora` (or `--gate reranker`). A refused question prints "the retrieved provisions do not contain the answer" plus the closest provisions. The gate model and the answering model are separate (two models in GPU memory; with the default 9B gate model and the 27B answerer that is about 75 GB of weights).
+
+**The new evaluation.** `eval_rag.py gate` tests the gate directly on the hand-written questions: answerable ones (questions with their provision in the retrieved context, 51 cases) against unanswerable ones (the provision removed, out-of-scope questions, 34 cases). It reports AUROC (threshold-free) and, at the calibrated threshold, how many answerable questions are accepted and how many unanswerable ones are refused, per case type. `eval_rag.py leakage --gate ...` repeats the leakage evaluation with the gate in the loop; it saves `outputs/eval_rag/leakage_<gate>_gate.json`, so the earlier result is kept for comparison. What to look at:
+
+- **Unanswerable: abstains/refuses** and **answers from memory when gold is missing**: should move to about 95% / about 0%.
+- **Answerable questions refused by the gate** (false refusals) and **RAG accuracy**: the price of the gate. A few percent is a fair trade; if it is high, lower the threshold (`gate.py calibrate --target_refusal 0.9`, or pass `--gate_threshold`).
+- **Memory overrides context**: expected to stay about the same; this is the part the gate cannot fix.
+
+Gate quality is limited by its labels: the synthetic questions and the "answer is not in another provision" check are automatic, so some training examples are wrong. Check a few lines of `data/processed/gate_train.jsonl` by eye.
+
 ## Limits (please read)
 
 - LoRA fine-tuning improves recall of the Act's content, but a model can still misquote or hallucinate details, especially numbers, deadlines and article references. For exact legal citations, combine the model with retrieval over the source text, and never treat the output as legal advice.
