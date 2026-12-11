@@ -290,7 +290,18 @@ python run_gate_eval.py         # the whole evaluation with the trained Gemma ga
 
 `run_gate_pipeline.py` runs, in order: `prepare_data.py` (the Act), `generate_data.py` (synthetic questions, replay and out-of-scope questions with the base model; GPU, long, resumable; skipped when its stages are marked done), `rag.py build` (index), `build_gate_data.py` (gate data), `gate.py calibrate --gate reranker` (seconds; the free baseline threshold), `train_gate.py` (the Gemma gate, Gemma 2 9B by default) and `gate.py calibrate --gate gemma`. New upstream data invalidates the later steps automatically. Useful options: `--dry_run` (show the plan), `--force` (redo gate data, training and calibration), `--train_rerank` (build the gate training contexts with the re-ranker too: slower, closer to the real pipeline), `--gate_model hf://google/gemma-2-27b-it`, `--epochs`, `--skip_generate`.
 
-`run_gate_eval.py` runs: validation of the test data, calibration if still missing, retrieval accuracy, the Gemma gate on the hand-written questions, and the leakage evaluation with the gate in the loop (30-60 minutes). Options: `--skip_retrieval`, `--skip_leakage`, `--max_items 5` (quick check of the leakage run), `--dry_run`. It prints and saves (`outputs/eval_rag/summary_gemma_gate.txt`) one summary of retrieval, gate and leakage numbers.
+`run_gate_eval.py` runs: validation of the test data, calibration if still missing, retrieval accuracy, the Gemma gate on the hand-written questions, and the leakage evaluation with the gate in the loop (30-60 minutes). The detailed output of each step goes to `outputs/eval_rag/run_gate_eval.log` (with a one-line heartbeat every minute on screen; `--verbose` shows everything). The final result is just five values, also saved to `outputs/eval_rag/summary_gemma_gate.txt`:
+
+```
+RESULT (answering model behind the Gemma gate)
+  Retrieval: correct provision reaches the model   95%
+  Answer accuracy, end to end                      95%
+  Refuses unanswerable questions                   92%
+  Wrongly refuses answerable questions              5%
+  Follows the context, not its own memory          95%
+```
+
+(Illustrative numbers.) They are the share of hand-written questions whose correct provision reaches the model; the share of fact questions answered correctly end to end; the share of unanswerable questions that the gate or the model refuses; the share of answerable questions the gate wrongly refuses; and the share of questions where the model follows a deliberately changed context instead of its own memory. The full tables are in `outputs/eval_rag/` (`retrieval.json`, `gate.json`, `leakage_gemma_gate.json` and the model outputs in `leakage_gemma_gate_details.jsonl`). Options: `--skip_retrieval`, `--skip_leakage`, `--max_items 5` (quick check of the leakage run), `--dry_run`.
 
 The reranker gate (no training, a relevance-score threshold) is calibrated by the pipeline as a free baseline. The evaluation only uses the Gemma gate; to compare it with the reranker gate on the same questions, run `python eval_rag.py gate --gate both --gate_adapter outputs/gate-lora`. For a before/after comparison of the leakage numbers, run `python eval_rag.py leakage` (answering model, no gate).
 

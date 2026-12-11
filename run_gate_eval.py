@@ -2,22 +2,23 @@
 
   1  eval_rag.py validate    check the hand-written test data against the Act (seconds)
   2  gate calibration        only if the Gemma gate has no calibrated threshold yet
-  3  eval_rag.py retrieval   retrieval accuracy: hit@k, MRR, gold provision in the LLM context (CPU)
-  4  eval_rag.py gate        the Gemma gate on answerable / unanswerable questions: AUROC, accepts, refuses (GPU)
-  5  eval_rag.py leakage     parametric leakage of the answering model behind the Gemma gate (GPU, 30-60 minutes)
+  3  eval_rag.py retrieval   retrieval accuracy (CPU)
+  4  eval_rag.py gate        the Gemma gate on answerable / unanswerable questions (GPU)
+  5  eval_rag.py leakage     the answering model behind the Gemma gate (GPU, 30-60 minutes)
 
-and prints one summary (also saved to outputs/eval_rag/summary_gemma_gate.txt).
+The detailed output of every step goes to outputs/eval_rag/run_gate_eval.log (use --verbose to see it on screen).
+The final result is five values, also saved to outputs/eval_rag/summary_gemma_gate.txt.
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-import eval_rag as ev
-
 OUT = Path("outputs/eval_rag")
+LOG = OUT / "run_gate_eval.log"
 CALIBRATION = Path("data/processed/gate_calibration.json")
 ADAPTER_FILE = "lora_weights.lora.h5"
 DEFAULT_GATE_MODEL = "hf://google/gemma-2-9b-it"
@@ -28,32 +29,54 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
+def pct(value):
+    return "n/a" if value is None else f"{value:.0%}"
+
+
 def summary_lines():
-    lines = []
+    """The five headline values."""
     retrieval = read_json(OUT / "retrieval.json")
+    leak = read_json(OUT / "leakage_gemma_gate.json")
+    in_context = None
     if retrieval:
         rows = list(retrieval.values())[-1]
-        n = len(rows)
-        hit = {k: sum(r["first"] is not None and r["first"] < k for r in rows) for k in (1, 3, 5)}
-        mrr = sum(1 / (r["first"] + 1) for r in rows if r["first"] is not None) / n
-        lines += ["RETRIEVAL (hand-written questions, final pipeline)",
-                  f"  n={n} | hit@1 {hit[1] / n:.2f} | hit@3 {hit[3] / n:.2f} | hit@5 {hit[5] / n:.2f} | MRR {mrr:.2f}",
-                  f"  gold provision in the LLM context: {ev.pct(sum(r['ctx_hit'] for r in rows), n)}"]
-    gate = read_json(OUT / "gate.json")
-    if gate and "gemma" in gate:
-        g = gate["gemma"]
-        lines += ["GEMMA GATE (hand-written answerable vs unanswerable cases)",
-                  f"  AUROC {g['auroc']:.3f} | at the calibrated threshold {g['threshold']:.2f}: accepts "
-                  f"{g['accepts_answerable']:.0%} of answerable, refuses {g['refuses_unanswerable']:.0%} of unanswerable"]
-    leak = read_json(OUT / "leakage_gemma_gate.json")
-    if leak:
-        lines += ["LEAKAGE (answering model behind the Gemma gate)",
-                  f"  RAG accuracy {leak['rag']:.0%} | answerable questions refused by the gate {leak['rag_false_refusals']:.0%}",
-                  f"  gold removed: answers from memory {leak['no_gold_leaked']:.0%} | refused or abstained {leak['no_gold_abstained']:.0%}",
-                  f"  counterfactual context: follows the changed context {leak['cf_follows']:.0%} | memory overrides {leak['cf_override']:.0%}",
-                  f"  unanswerable questions: refused or abstained {leak['unanswerable_abstained']:.0%}",
-                  f"  parametric-leakage risk (heuristic): {leak['risk']}"]
-    return lines
+        in_context = sum(r["ctx_hit"] for r in rows) / len(rows)
+    get = (lambda key: leak[key]) if leak else (lambda key: None)
+    return ["RESULT (answering model behind the Gemma gate)",
+            f"  Retrieval: correct provision reaches the model   {pct(in_context)}",
+            f"  Answer accuracy, end to end                      {pct(get('rag'))}",
+            f"  Refuses unanswerable questions                   {pct(get('unanswerable_abstained'))}",
+            f"  Wrongly refuses answerable questions             {pct(get('rag_false_refusals'))}",
+            f"  Follows the context, not its own memory          {pct(get('cf_follows'))}"]
+
+
+def last_line(path):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            lines = [l.strip() for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
+        return lines[-1][:110] if lines else ""
+    except OSError:
+        return ""
+
+
+def run_step(title, cmd, verbose):
+    """Run a command; its output goes to the log file, with a one-line heartbeat every minute."""
+    if verbose:
+        return subprocess.run(cmd).returncode
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    with open(LOG, "a", encoding="utf-8") as log:
+        log.write(f"\n##### {title}\n$ {' '.join(cmd)}\n")
+        log.flush()
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+        t0 = time.time()
+        while True:
+            try:
+                return proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                print(f"    ... running for {(time.time() - t0) / 60:.0f} min | {last_line(LOG)}", flush=True)
 
 
 def main():
@@ -62,16 +85,17 @@ def main():
     p.add_argument("--gate_model", default=DEFAULT_GATE_MODEL)
     p.add_argument("--gate_dir", default="outputs/gate-lora", help="The trained gate adapter")
     p.add_argument("--skip_retrieval", action="store_true")
-    p.add_argument("--skip_leakage", action="store_true", help="Skip the long end-to-end leakage run")
+    p.add_argument("--skip_leakage", action="store_true", help="Skip the long end-to-end run")
     p.add_argument("--max_items", type=int, default=0, help="Quick check: use only the first N questions in the leakage run")
+    p.add_argument("--verbose", action="store_true", help="Show the full output of every step instead of writing it to the log")
     p.add_argument("--dry_run", action="store_true")
     args = p.parse_args()
 
     py = sys.executable
     gate_args = ["--gate", "gemma", "--gate_model", args.gate_model, "--gate_adapter", args.gate_dir]
-    if not (Path(args.gate_dir) / ADAPTER_FILE).exists():
+    if not args.dry_run and not (Path(args.gate_dir) / ADAPTER_FILE).exists():
         raise SystemExit(f"No trained gate in {args.gate_dir}. Run `python run_gate_pipeline.py` first.")
-    calibrated = (read_json(CALIBRATION) or {}).get("gemma", {}).get("adapter") == args.gate_dir
+    calibrated = ((read_json(CALIBRATION) or {}).get("gemma") or {}).get("adapter") == args.gate_dir
 
     steps = [("1. validate the test data", [py, "eval_rag.py", "validate"], True),
              ("2. calibrate the Gemma gate", [py, "gate.py", "calibrate", "--gate", "gemma", "--gate_model", args.gate_model,
@@ -83,26 +107,24 @@ def main():
               + (["--max_items", str(args.max_items)] if args.max_items else []), not args.skip_leakage)]
     t_all = time.time()
     for title, cmd, run in steps:
-        print(f"\n=== {title}: {'RUN' if run else 'skip'}", flush=True)
-        if not run:
-            continue
-        print("    " + " ".join(cmd), flush=True)
-        if args.dry_run:
+        print(f"{title}: {'running' if run else 'skipped'}", flush=True)
+        if not run or args.dry_run:
             continue
         t0 = time.time()
-        code = subprocess.run(cmd).returncode
+        code = run_step(title, cmd, args.verbose)
         if code != 0:
-            raise SystemExit(f"\nStep failed: {title} (exit code {code}).")
+            tail = LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-25:] if LOG.exists() and not args.verbose else []
+            raise SystemExit(f"\nStep failed: {title} (exit code {code}).\n" + "\n".join(tail) +
+                             (f"\n\nFull log: {LOG}" if not args.verbose else ""))
         print(f"    done in {(time.time() - t0) / 60:.1f} min", flush=True)
 
     if args.dry_run:
         return
-    text = "\n".join(["", "=" * 78, "SUMMARY"] + summary_lines() + ["=" * 78,
-                      "Scoring is automatic; read samples of outputs/eval_rag/leakage_gemma_gate_details.jsonl before concluding."])
-    print(text)
+    text = "\n".join(summary_lines())
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "summary_gemma_gate.txt").write_text(text, encoding="utf-8")
-    print(f"\nFinished in {(time.time() - t_all) / 60:.1f} min. Saved {OUT / 'summary_gemma_gate.txt'}")
+    (OUT / "summary_gemma_gate.txt").write_text(text + "\n", encoding="utf-8")
+    print("\n" + text)
+    print(f"\n(finished in {(time.time() - t_all) / 60:.0f} min; details in {OUT}/, full log {LOG})")
 
 
 if __name__ == "__main__":
