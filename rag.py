@@ -329,7 +329,9 @@ class Llm:
 
 def make_llm(args):
     """The single place where the answering model is created; replace it to use a different backend."""
-    return Llm(args.model)
+    import common
+
+    return Llm(getattr(args, "model", None) or common.DEFAULT_MODEL)
 
 
 def expand_question(llm, question, n):
@@ -623,10 +625,6 @@ def main():
     e.set_defaults(fn=cmd_eval)
 
     args = p.parse_args()
-    if args.cmd == "ask" and args.model is None:
-        import common
-
-        args.model = common.DEFAULT_MODEL
     args.fn(args)
 
 
