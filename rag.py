@@ -393,24 +393,35 @@ def ask_once(index, llm, gate, question, expand=True, n_expansions=3, top_k=5, c
     Used by `rag.py ask` and by the chat server. `progress(stage)` is called with a short description of each stage.
     """
     say = progress or (lambda stage: None)
+    timings, t_mark = {}, [time.perf_counter()]
+
+    def done(name):
+        now = time.perf_counter()
+        timings[name] = now - t_mark[0]
+        t_mark[0] = now
+
     expansions = []
     if expand:
         say("Rewriting the question with the terminology of the Act")
         expansions = expand_question(llm, question, n_expansions)
+        done("query expansion")
     say("Searching the Act")
     ret = index.retrieve(question, expansions, top_k=top_k, candidates=candidates, cfg=cfg)
     context = index.context(ret["selected"])
+    done("retrieval")
     result = {"question": question, "expansions": expansions, "ret": ret, "context": context, "gate": None,
-              "answer": None, "warnings": [], "status": "answered"}
+              "answer": None, "warnings": [], "status": "answered", "timings": timings}
     if gate is not None:
         say("Checking whether the retrieved provisions can answer the question")
         ok, score = gate.decide(question, context, ret)
+        done("gate")
         result["gate"] = {"name": gate.name, "score": float(score), "threshold": float(gate.threshold), "answerable": bool(ok)}
         if not ok:
             result["status"] = "refused"
             return result
     say("Writing the answer")
     result["answer"] = llm_answer(llm, context, question)
+    done("answer")
     result["warnings"] = check_answer(index, result["answer"], ret["selected"])
     return result
 
@@ -491,6 +502,9 @@ def print_result(index, result):
         print(f"\n{result['answer']}\n")
         for w in result["warnings"]:
             print(f"WARNING: {w}")
+    t = result.get("timings")
+    if t:
+        print("Time: " + ", ".join(f"{k} {v:.1f}s" for k, v in t.items()) + f" (total {sum(t.values()):.1f}s)")
 
 
 def cmd_ask(args):
