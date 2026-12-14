@@ -326,6 +326,10 @@ class Llm:
         out = self.model.generate(chat_prompt(prompt), max_length=ANSWER_LENGTH, stop_token_ids=self.stop, strip_prompt=True)
         return out.split("<end_of_turn>")[0].strip()
 
+    def warmup(self):
+        """Compile the generation function now (the first call otherwise takes much longer than later ones)."""
+        self.generate("Say hello.")
+
 
 def make_llm(args):
     """The single place where the answering model is created; replace it to use a different backend."""
@@ -528,12 +532,24 @@ def cmd_ask(args):
         question = ""
 
 
+def warm_up(llm, gate):
+    """Compile the GPU code of the models before the first question (a few minutes the first time on a machine)."""
+    for name, model in (("answering model", llm), ("gate", gate)):
+        if hasattr(model, "warmup"):
+            t0 = time.time()
+            print(f"Warming up the {name} (compiling for the GPU; slow only the first time) ...", flush=True)
+            model.warmup()
+            print(f"  done in {time.time() - t0:.0f}s", flush=True)
+
+
 def cmd_chat(args):
     """Terminal chat with conversation memory: the same pipeline as the web chat, no browser or network port needed."""
     index = make_index(args)
     llm = make_llm(args)
     gate = make_gate(args)
     cfg = cfg_from_args(args)
+    if not args.no_warmup:
+        warm_up(llm, gate)
     history = []
     print("\nEU AI Act assistant. Ask a question; follow-ups are understood. "
           "/new forgets the conversation, an empty line or Ctrl-D quits.")
@@ -625,6 +641,7 @@ def main():
     a.add_argument("question", nargs="?", default="")
     a.add_argument("--interactive", action="store_true", help="keep asking single questions (no memory); see `chat`")
     c = sub.add_parser("chat", parents=[common_args], help="terminal chat with conversation memory")
+    c.add_argument("--no_warmup", action="store_true", help="Skip compiling the models at start-up (the first questions are then slow)")
     for sp in (a, c):
         sp.add_argument("--model", default=None, help="KerasHub preset or hf:// handle of the answering model (default: common.DEFAULT_MODEL, untuned)")
         sp.add_argument("--no_expand", action="store_true", help="Skip LLM query expansion")

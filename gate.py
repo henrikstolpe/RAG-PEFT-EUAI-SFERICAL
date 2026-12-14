@@ -137,8 +137,8 @@ class GemmaGate:
 
         self._fn = jax.jit(fn)
 
-    def score(self, question, context):
-        """logit(Yes) - logit(No) for the first answer token."""
+    def _encode(self, question, context):
+        """Token ids and mask of the gate prompt, cut to the length bucket; also the prompt length."""
         words = context.split(" ")
         for _ in range(4):
             prompt = chat_prompt(gate_prompt(question, " ".join(words)))
@@ -149,8 +149,18 @@ class GemmaGate:
                 break
             words = words[:int(len(words) * 0.85)]  # the question comes last, so shorten the context instead of truncating
         bucket = min(self.max_length, int(math.ceil(n / self.step)) * self.step)
-        logits = np.asarray(self._fn(self._t, self._nt, token_ids[:, :bucket], mask[:, :bucket], np.int32(n - 1)))
+        return token_ids[:, :bucket], mask[:, :bucket], n
+
+    def score(self, question, context):
+        """logit(Yes) - logit(No) for the first answer token."""
+        token_ids, mask, n = self._encode(question, context)
+        logits = np.asarray(self._fn(self._t, self._nt, token_ids, mask, np.int32(n - 1)))
         return float(logits[0] - logits[1])
+
+    def warmup(self):
+        """Compile every input length now (JAX compiles once per length bucket), so that no question has to wait for it."""
+        for bucket in range(self.step, self.max_length + 1, self.step):
+            self.score("warm-up", " ".join(["the"] * (bucket - 250)))
 
     def decide(self, question, context, ret=None):
         score = self.score(question, context)

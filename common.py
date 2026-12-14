@@ -7,6 +7,8 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
 os.environ.setdefault("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.92")  # JAX preallocates this share of GPU memory
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
+# Keep compiled GPU programs on disk: the models are compiled once per machine, later starts reuse them (set before jax is imported).
+os.environ.setdefault("JAX_COMPILATION_CACHE_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "jax"))
 
 import jax  # noqa: E402
 

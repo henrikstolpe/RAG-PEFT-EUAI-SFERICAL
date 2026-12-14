@@ -165,7 +165,7 @@ It needs no additional packages, listens on this machine only (`--host`, `--port
 python rag.py chat --gate gemma --gate_adapter outputs/gate-lora
 ```
 
-It loads the models once (a few minutes), then shows a `You:` prompt. Type a question and press Enter; follow-up questions are understood (they are rewritten into standalone questions, shown as `Searching for: ...`). `/new` forgets the conversation; an empty line, `/quit` or Ctrl-D quits. Each answer prints the retrieved provisions, the gate decision (score and threshold), the answer and any citation warnings. Add `--no_expand` for faster answers.
+It loads the models once (a few minutes), then compiles them for the GPU ("Warming up ..."; several minutes the first time on a machine, much faster afterwards because compiled programs are cached in `.cache/jax`; `--no_warmup` skips this, and the first questions are then slow instead). Then it shows a `You:` prompt. Type a question and press Enter; follow-up questions are understood (they are rewritten into standalone questions, shown as `Searching for: ...`). `/new` forgets the conversation; an empty line, `/quit` or Ctrl-D quits. Each answer prints the retrieved provisions, the gate decision (score and threshold), the answer, any citation warnings and the time of each stage (`Time: query expansion ..., retrieval ..., gate ..., answer ...`). Add `--no_expand` for faster answers.
 
 Other commands:
 
