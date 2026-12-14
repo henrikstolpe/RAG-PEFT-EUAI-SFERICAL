@@ -9,7 +9,7 @@ question
 query expansion ─────────── answering LLM (optional)
    │
    ▼
-retrieval (CPU) ─────────── BM25 + dense embeddings over the Act and over synthetic questions,
+retrieval (CPU) ─────────── BM25 + dense embeddings over the Act and over the stored questions,
    │                        named-provision lookup, cross-encoder re-ranking
    ▼
 top 5 provisions
@@ -33,7 +33,7 @@ answer + citation check (are the cited provisions retrieved? are the quotes verb
 | Answerability gate | Gemma 2 9B Instruct + a LoRA adapter trained by [train_gate.py](train_gate.py) | **yes** | GPU |
 | Answering model | Gemma 2 27B Instruct, untuned | no | GPU; replaceable (see below) |
 
-The answering model is created in one place, `make_llm` in [rag.py](rag.py): replace it with any client that offers `generate(prompt) -> str` (for example a call to a vLLM server) and query expansion, answering and the evaluation all use it. The questions that serve as search keys and as training data for the gate are stored in the repository ([data/generated/](data/generated)); `generate_data.py` can also let the 27B model write them.
+The answering model is created in one place, `make_llm` in [rag.py](rag.py): replace it with any client that offers `generate(prompt) -> str` (for example a call to a vLLM server) and query expansion, answering and the evaluation all use it. The questions that serve as search keys and as training data for the gate are stored in the repository ([data/questions/](data/questions)); they were written by hand from the text of the Act.
 
 ## Quick start on a new machine
 
@@ -59,7 +59,7 @@ python rag.py chat --gate gemma --gate_adapter outputs/gate-lora           # 3. 
 # optional, if you have a browser: python chat_server.py --gate gemma --gate_adapter outputs/gate-lora   # then open http://localhost:8000
 ```
 
-Only the answerability gate is trained (a LoRA adapter on Gemma 2 9B). The 27B answering model is never trained: it answers questions in steps 2 and 3 (and writes the questions only if you generate them with `generate_data.py` instead of using the stored ones).
+Only the answerability gate is trained (a LoRA adapter on Gemma 2 9B). The 27B answering model is never trained: it answers questions in steps 2 and 3.
 
 ## Installation
 
@@ -89,7 +89,7 @@ pip install -r requirements.txt -c constraints/linux-aarch64-py311.txt   # pick 
 python check_env.py
 ```
 
-Packages ([requirements.txt](requirements.txt)): `jax[cuda13]==0.9.2`, `keras==3.16.0`, `keras-hub==0.34.0`, `safetensors==0.8.0` (KerasHub needs it for `hf://` checkpoints), `datasets==4.8.5` and `fastembed==0.9.1` (CPU embeddings and re-ranking via ONNX; no PyTorch). KerasHub also installs `tensorflow` and `tensorflow-text` (CPU only, used for text preprocessing; `common.py` hides the GPU from TensorFlow, which cannot use the GPU on Linux ARM64 anyway, which is why the Keras backend is JAX). The constraint files pin every transitive package, so another machine gets exactly the tested set.
+Packages ([requirements.txt](requirements.txt)): `jax[cuda13]==0.9.2`, `keras==3.16.0`, `keras-hub==0.34.0`, `safetensors==0.8.0` (KerasHub needs it for `hf://` checkpoints) and `fastembed==0.9.1` (CPU embeddings and re-ranking via ONNX; no PyTorch). KerasHub also installs `tensorflow` and `tensorflow-text` (CPU only, used for text preprocessing; `common.py` hides the GPU from TensorFlow, which cannot use the GPU on Linux ARM64 anyway, which is why the Keras backend is JAX). The constraint files pin every transitive package, so another machine gets exactly the tested set.
 
 ### Hugging Face access
 
@@ -113,23 +113,23 @@ python run_gate_eval.py         # the whole evaluation with the trained Gemma ga
 | # | Step | What | Where |
 |---|---|---|---|
 | 1 | `prepare_data.py` | parse the Act into 180 recitals, 113 articles and 13 annexes (footnotes and page headers removed) | CPU, seconds |
-| 2 | `generate_data.py` | uses the stored questions in `data/generated/` (skipped on a new machine); otherwise the base model writes questions about every part of the Act (3 styles) and out-of-scope questions, and general prompts are saved without a model | GPU, minutes on a GB300 (longer on smaller GPUs), resumable |
-| 3 | `rag.py build` | embedding index of the passages and the synthetic questions | CPU, minutes |
-| 4 | `build_gate_data.py` | gate training and validation data | CPU, 10-30 minutes |
+| 2 | stored questions | unpack `data/questions/` into `data/processed/`: about 1,900 hand-written Q&A pairs, out-of-scope questions and general prompts (no model involved) | CPU, seconds |
+| 3 | `rag.py build` | embedding index of the passages and the stored questions | CPU, minutes |
+| 4 | `build_gate_data.py` | gate training and validation data (skipped when it is stored too) | CPU, about 15 minutes |
 | 5 | `gate.py calibrate --gate reranker` | threshold of the free re-ranker gate (baseline) | seconds |
 | 6 | `train_gate.py` | the Gemma gate (LoRA on Gemma 2 9B, 2 epochs) | GPU |
 | 7 | `gate.py calibrate --gate gemma` | threshold of the Gemma gate on held-out validation data | GPU, minutes |
 
-New upstream data invalidates the later steps automatically. Options: `--dry_run` (show the plan), `--force` (redo gate data, training and calibration), `--train_rerank` (build the gate training contexts with the re-ranker too: slower, closer to the real pipeline), `--gate_model hf://google/gemma-2-27b-it`, `--epochs`, `--skip_generate`, `--force_generate` (ignore stored questions and generate them again).
+New upstream data invalidates the later steps automatically. Options: `--dry_run` (show the plan), `--force` (redo gate data, training and calibration), `--train_rerank` (build the gate training contexts with the re-ranker too: slower, closer to the real pipeline), `--gate_model hf://google/gemma-2-27b-it`, `--epochs`.
 
-**The questions are stored in the repository (`data/generated/`).** It holds about 1,900 question-and-answer pairs (8 per provision of the Act: factual, scenario and explanatory), 480 out-of-scope questions (15 topics) and 586 general prompts, written by hand from the text of the Act, together with a manifest. On a new machine, `python run_gate_pipeline.py` unpacks them first and skips step 2 (it prints `Stored data in data/generated: restored ...`), so no model has to write questions. Step 4 (the gate data, CPU, about 15 minutes) still runs once per machine, because it needs the index. To keep its result as well, run this on a machine that has finished the pipeline:
+**The questions are stored in the repository (`data/questions/`).** It holds about 1,900 question-and-answer pairs (8 per provision of the Act: factual, scenario and explanatory), 480 out-of-scope questions (15 topics) and 586 general prompts, written by hand from the text of the Act, together with a manifest. They are the only source of questions: no model writes them, and the pipeline has no option to generate them. `python run_gate_pipeline.py` makes `data/processed/` equal to the stored files (step 2; it prints `Stored questions in data/questions: wrote ...`). If a file there differs, for example one left over from an older version, it is replaced, and the gate data built from it is deleted and rebuilt. Step 4 (the gate data, CPU, about 15 minutes) runs once per machine, because it needs the index. To keep its result as well, run this on a machine that has finished the pipeline:
 
 ```bash
-python data_bundle.py save                 # adds the gate data to data/generated/ (gzipped)
-git add data/generated && git commit -m "Store gate data" && git push
+python data_bundle.py save                 # adds the gate data to data/questions/ (gzipped)
+git add data/questions && git commit -m "Store gate data" && git push
 ```
 
-Then new machines skip step 4 too. The stored files are used only if they match the Act text and, for the gate data, the hand-written test questions in `data/eval` (fingerprints in `data/generated/manifest.json`); otherwise the affected steps run again. Existing files in `data/processed/` are never overwritten; to switch a machine to the stored questions, run `python data_bundle.py restore --overwrite` (it also deletes the old gate data, which is then rebuilt, and the gate is retrained). To let the 27B model write the questions instead, delete the stored ones or use `--force_generate`.
+Then new machines skip step 4 too. The stored questions are used only for the Act text they were written for, and the stored gate data only with the same hand-written test questions in `data/eval` (fingerprints in `data/questions/manifest.json`); otherwise the pipeline stops (questions) or rebuilds the gate data. To change the questions, edit the files in `data/processed/` and run `python data_bundle.py save`.
 
 **`run_gate_eval.py`** runs the validation of the test data, the calibration if still missing, the retrieval accuracy, the Gemma gate on the hand-written questions, and the leakage evaluation with the gate in the loop (30-60 minutes). The detailed output goes to `outputs/eval_rag/run_gate_eval.log` (one heartbeat line per minute on screen; `--verbose` shows everything). The result is five values, also saved to `outputs/eval_rag/summary_gemma_gate.txt`:
 
@@ -197,13 +197,13 @@ Command-line chat (`rag.py chat`):
 ### Retrieval ([rag.py](rag.py))
 
 1. **Query expansion** (`ask`): the LLM writes 3 rephrasings with the Act's terminology and a short hypothetical answer; all are searched (`--no_expand` to skip).
-2. **Hybrid search**: BM25 (keywords such as "Article 50") and dense embeddings, each over the Act's passages and over the synthetic questions, which point to the chunk they were written from. A user question is often closer to a similar question than to a legal paragraph. Only the *questions* are used as keys; the model-written answers are never shown to the answering model.
+2. **Hybrid search**: BM25 (keywords such as "Article 50") and dense embeddings, each over the Act's passages and over the stored questions, which point to the chunk they were written for. A user question is often closer to a similar question than to a legal paragraph. Only the *questions* are used as keys; the stored answers are never shown to the answering model.
 3. **Named provisions**: "Article 5", "Recital 26" or "Annex III" in the question are looked up directly.
 4. **Fusion and re-ranking**: reciprocal-rank fusion, then a cross-encoder re-ranks the best 20 candidates.
 5. **Context**: the top 5 provisions plus neighbouring parts of long articles, with chapter and section headers (about 2800 words at most).
 6. **Answer with checks**: the model must cite provisions and quote exactly; the script warns about cited provisions that were not retrieved and quotes that are not verbatim in the retrieved text.
 
-`python rag.py eval --ablate` measures retrieval on held-out synthetic questions for BM25 only, dense only, hybrid, hybrid with the question index and the full pipeline (tune `--question_weight`, `--candidates`, `--top_k`). Those questions come from the same source as the index, so [eval_rag.py](eval_rag.py) (below) is the more honest measurement.
+`python rag.py eval --ablate` measures retrieval on held-out stored questions for BM25 only, dense only, hybrid, hybrid with the question index and the full pipeline (tune `--question_weight`, `--candidates`, `--top_k`). Those questions come from the same source as the index, so [eval_rag.py](eval_rag.py) (below) is the more honest measurement.
 
 ### The answerability gate ([gate.py](gate.py), [train_gate.py](train_gate.py), [build_gate_data.py](build_gate_data.py))
 
@@ -214,7 +214,7 @@ The leakage evaluation showed that a model sometimes answers from memory when re
 | `gemma` (the one to use) | Gemma 2 9B with a LoRA adapter reads the question and the provisions and answers `Yes` or `No`; the score is logit(Yes) - logit(No), compared with a calibrated threshold. It starts from the plain model, not from anything that learned the Act, so its judgement of whether the *context* suffices is not biased by what the model knows |
 | `reranker` | the best cross-encoder relevance score among the retrieved provisions; no training. It only tells whether the topic matches, so it is weak when the right article is retrieved but the specific fact is missing |
 
-**Training data** (from the synthetic questions and the real retrieval pipeline): `pos` (the context contains the source provision, label Yes), `hard_neg` (the source provision is removed from retrieval, so the context is on-topic but lacks the answer, label No; dropped when another provision still supports the written answer), `oos` (out-of-scope questions about other laws, case law, company advice, ..., label No) and `generic` (general questions, label No). Training is LoRA (rank 16, all attention and MLP layers, float32 adapter weights) with the loss on the single `Yes`/`No` token. Validation uses provisions that are not in training, and any question that is a near-duplicate of a hand-written evaluation question is removed. The threshold is calibrated on the validation data, never on the evaluation questions. The labels are automatic, so a few training examples are wrong; check some lines of `data/processed/gate_train.jsonl` by eye.
+**Training data** (from the stored questions and the real retrieval pipeline): `pos` (the context contains the source provision, label Yes), `hard_neg` (the source provision is removed from retrieval, so the context is on-topic but lacks the answer, label No; dropped when another provision still supports the written answer), `oos` (out-of-scope questions about other laws, case law, company advice, ..., label No) and `generic` (general questions, label No). Training is LoRA (rank 16, all attention and MLP layers, float32 adapter weights) with the loss on the single `Yes`/`No` token. Validation uses provisions that are not in training, and any question that is a near-duplicate of a hand-written evaluation question is removed. The threshold is calibrated on the validation data, never on the evaluation questions. The labels are automatic, so a few training examples are wrong; check some lines of `data/processed/gate_train.jsonl` by eye.
 
 ### Evaluation ([eval_rag.py](eval_rag.py))
 
@@ -255,8 +255,8 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 |---|---|
 | `setup.sh`, `check_env.py`, `constraints/` | installation and verification |
 | `run_gate_pipeline.py`, `run_gate_eval.py` | the two commands that run everything |
-| `prepare_data.py`, `generate_data.py` | parse the Act; synthetic questions, out-of-scope questions, general prompts |
-| `data_bundle.py`, `data/generated/` | the generated questions stored in the repository (reused on a new machine) |
+| `prepare_data.py` | parse the Act into chunks and provision units |
+| `data_bundle.py`, `data/questions/` | the stored questions (Q&A, out-of-scope questions, general prompts), unpacked by the pipeline; optionally the gate data |
 | `rag.py` | index, retrieval, query expansion, answering, `ask` / `search` / `build` |
 | `chat_server.py`, `web/chat.html` | the browser chat interface |
 | `gate.py`, `build_gate_data.py`, `train_gate.py` | the answerability gate |
@@ -269,7 +269,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 ## Limits (please read)
 
 - The system retrieves and quotes provisions, but a language model can still misread them. Check the cited provisions yourself, and never treat the output as legal advice.
-- The questions in `data/generated/` were written from the Act by the same assistant that wrote the hand-written evaluation questions in `data/eval`, so they share a writing style, and the gate labels are automatic. Near-duplicates of evaluation questions are removed, but the evaluation is less independent than with questions from another source; review samples before trusting the results.
+- The questions in `data/questions/` were written from the Act by the same assistant that wrote the hand-written evaluation questions in `data/eval`, so they share a writing style, and the gate labels are automatic. Near-duplicates of evaluation questions are removed, but the evaluation is less independent than with questions from another source; review samples before trusting the results.
 - The Act text in [data/euaiact.txt](data/euaiact.txt) is the Official Journal version of 12 July 2024. Later guidance, delegated acts or amendments are not included.
 - The evaluation sets are small (22 fact and 12 unanswerable questions), so differences of a few percent are noise; read the confidence intervals in the detailed output.
 
@@ -287,7 +287,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 
 An earlier stage of this project fine-tuned Gemma itself on the Act with LoRA, so that the model knows the Act from memory ([train.py](train.py), [inference.py](inference.py)). The RAG system does **not** use it: the answering model is untuned, because retrieval supplies the knowledge, and the fine-tuned model scored no better in RAG while leaking slightly more from memory. The code is kept for experiments.
 
-`train.py` trains on a mix of the raw Act text, exact template Q&A (quotes, titles, structure, the 68 definitions), the synthetic questions with answers, and replay data (the base model's own answers to general prompts, mixed in 1:1 against forgetting), with the loss on the answer tokens only, float32 LoRA weights, gradient clipping and held-out evaluation sets (`act`, `general_self`, `general_human`) every 50 steps. It needs the output of `generate_data.py` with the answers enabled: `python generate_data.py --skip_qa --skip_oos --replay_answers` adds `replay.jsonl` (the 27B model answers the general prompts) next to `general_human_val.jsonl`.
+`train.py` trains on a mix of the raw Act text, exact template Q&A (quotes, titles, structure, the 68 definitions), the stored Q&A pairs, and optional replay data (a `replay.jsonl` of question/answer pairs for general prompts, mixed in 1:1 against forgetting; it is not part of this repository, so without it use `--replay_ratio 0`), with the loss on the answer tokens only, float32 LoRA weights, gradient clipping and held-out evaluation sets (`act`, `general_self`, `general_human`) every 50 steps. It needs `python prepare_data.py` and `python data_bundle.py restore` first.
 
 ```bash
 python train.py                                   # 3 epochs, LoRA rank 32; adapters in outputs/euaiact-lora/epoch-N/

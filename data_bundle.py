@@ -1,13 +1,13 @@
-"""Keep the generated question data in the repository, so a new machine does not have to generate it again.
+"""The questions of this project are stored in the repository (data/questions/), written by hand from the text of the Act:
+Q&A pairs for every provision, out-of-scope questions and general prompts. No model writes them.
 
-  python data_bundle.py save      pack data/processed/{synthetic_qa,oos_questions,general_prompts,gate_train,gate_val}.jsonl
-                                  into data/generated/*.gz (commit that folder)
-  python data_bundle.py restore   unpack them into data/processed/ (run_gate_pipeline.py does this by itself)
-  python data_bundle.py restore --overwrite   also replace question files that already exist there
+  python data_bundle.py restore   make data/processed/{synthetic_qa,oos_questions,general_prompts}.jsonl equal to the
+                                  stored files (run_gate_pipeline.py does this by itself)
+  python data_bundle.py save      pack them again into data/questions/*.gz after you changed them in data/processed/;
+                                  also stores the gate data (gate_train/gate_val) when it was built from them
 
-The stored files are only used when they were made for the same Act text (and, for the gate data, the same
-hand-written test questions in data/eval), checked with fingerprints in data/generated/manifest.json.
-Existing files in data/processed/ are never overwritten.
+The stored files are only used for the Act text they were written for, and the stored gate data only with the same
+hand-written test questions in data/eval; fingerprints in data/questions/manifest.json check this.
 """
 import argparse
 import gzip
@@ -19,10 +19,9 @@ from pathlib import Path
 ACT = Path("data/euaiact.txt")
 DATA = Path("data/processed")
 EVAL = Path("data/eval")
-BUNDLE = Path("data/generated")
+BUNDLE = Path("data/questions")
 QA_FILES = ["synthetic_qa.jsonl", "oos_questions.jsonl", "general_prompts.jsonl"]
 GATE_FILES = ["gate_train.jsonl", "gate_val.jsonl"]
-MARKERS = {".qa_done": "synthetic_qa.jsonl", ".oos_done": "oos_questions.jsonl"}  # generate_data.py stage markers
 META = "gate_data_meta.json"
 WARN_BYTES = 50 * 1024 * 1024  # GitHub warns above 50 MB per file and refuses above 100 MB
 
@@ -40,7 +39,7 @@ def digest(paths):
 def gate_inputs(data_dir=DATA, eval_dir=EVAL, act=ACT):
     """Fingerprint of everything the gate data is built from."""
     data_dir, eval_dir = Path(data_dir), Path(eval_dir)
-    return digest([act] + [data_dir / n for n in QA_FILES[:2] + ["general_prompts.jsonl"]]
+    return digest([act] + [data_dir / n for n in QA_FILES]
                   + [eval_dir / f"{n}.jsonl" for n in ("retrieval", "facts", "unanswerable")])
 
 
@@ -78,7 +77,7 @@ def save(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT):
     data_dir, bundle_dir = Path(data_dir), Path(bundle_dir)
     missing = [n for n in QA_FILES if not (data_dir / n).exists()]
     if missing:
-        raise SystemExit(f"Nothing to store: {', '.join(missing)} not found in {data_dir}. Run `python run_gate_pipeline.py` first.")
+        raise SystemExit(f"Nothing to store: {', '.join(missing)} not found in {data_dir}.")
     names = list(QA_FILES)
     gate_ok = all((data_dir / n).exists() for n in GATE_FILES) and gate_data_current(data_dir, eval_dir, act)
     if gate_ok:
@@ -97,63 +96,73 @@ def save(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT):
         print(f"  {n}: {files[n]['lines']} lines -> {dst} ({files[n]['bytes'] / 1e6:.1f} MB){note}")
     manifest = {"act_sha256": digest([act]), "gate_inputs": gate_inputs(data_dir, eval_dir, act) if gate_ok else None, "files": files}
     (bundle_dir / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
-    print(f"Stored in {bundle_dir}. Commit it: git add {bundle_dir} && git commit -m 'Store generated questions'")
+    print(f"Stored in {bundle_dir}. Commit it: git add {bundle_dir} && git commit -m 'Store the questions'")
 
 
-def restore(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT, dry_run=False, overwrite=False):
-    """Unpack stored files that are missing in data_dir; returns the names restored (or that would be, with dry_run).
-
-    With overwrite=True existing question files are replaced by the stored ones (the steps built from them then run again)."""
-    data_dir, bundle_dir = Path(data_dir), Path(bundle_dir)
+def check_stored(bundle_dir=BUNDLE, act=ACT):
+    """None if the stored questions can be used, otherwise a message saying why not."""
+    bundle_dir = Path(bundle_dir)
     manifest_path = bundle_dir / "manifest.json"
     if not manifest_path.exists():
-        return []
+        return f"The stored questions ({bundle_dir}/manifest.json) are missing. Restore them with `git checkout -- {bundle_dir}`."
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("act_sha256") != digest([act]):
-        print(f"Stored data in {bundle_dir} was made for a different Act text; not used.")
-        return []
+        return f"The questions in {bundle_dir} were written for a different Act text than {act}."
+    absent = [n for n in QA_FILES if n not in manifest["files"] or not (bundle_dir / (n + ".gz")).exists()]
+    if absent:
+        return f"The stored questions in {bundle_dir} are incomplete: {', '.join(absent)} missing."
+    return None
+
+
+def restore(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT, dry_run=False):
+    """Make the question files in data_dir equal to the stored ones; returns the names that were (or would be) written.
+
+    When the question files change, the gate data built from the old ones is deleted (the stored gate data is
+    unpacked instead if it was built from the stored questions and the current test data)."""
+    data_dir, bundle_dir = Path(data_dir), Path(bundle_dir)
+    problem = check_stored(bundle_dir, act)
+    if problem:
+        raise SystemExit(problem)
+    manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
     data_dir.mkdir(parents=True, exist_ok=True)
-    restored = []
-
-    def take(name):
-        src = bundle_dir / (name + ".gz")
-        if name in manifest["files"] and src.exists() and (overwrite or not (data_dir / name).exists()):
-            if not dry_run:
-                _unpack(src, data_dir / name)
-            restored.append(name)
-
+    written = []
     for n in QA_FILES:
-        take(n)
-    if not dry_run:
-        for marker, name in MARKERS.items():
-            if name in restored:
-                (data_dir / marker).touch()
-    stored_inputs = manifest.get("gate_inputs")
-    if overwrite:  # the old gate data was built from the replaced questions
+        src, dst = bundle_dir / (n + ".gz"), data_dir / n
+        if dst.exists():
+            with gzip.open(src, "rb") as f:
+                if f.read() == dst.read_bytes():
+                    continue  # already identical: leave it (and its file time) alone
+        written.append(n)
+        if not dry_run:
+            _unpack(src, dst)
+    changed = bool(written)
+    if changed and not dry_run:
         for n in GATE_FILES + [META]:
-            if not dry_run:
-                (data_dir / n).unlink(missing_ok=True)
-    if stored_inputs and not any((data_dir / n).exists() for n in GATE_FILES):
+            (data_dir / n).unlink(missing_ok=True)
+    stored_inputs = manifest.get("gate_inputs")
+    if stored_inputs and (changed or not any((data_dir / n).exists() for n in GATE_FILES)):
         if dry_run or gate_inputs(data_dir, eval_dir, act) == stored_inputs:
             for n in GATE_FILES:
-                take(n)
+                if n in manifest["files"]:
+                    written.append(n)
+                    if not dry_run:
+                        _unpack(bundle_dir / (n + ".gz"), data_dir / n)
             if not dry_run:
                 write_gate_meta(data_dir, eval_dir, act)
         else:
             print("Stored gate data was built for other questions or test data; it will be rebuilt.")
-    return restored
+    return written
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=["save", "restore"])
-    p.add_argument("--overwrite", action="store_true", help="restore: replace existing question files (and delete the gate data built from them)")
     args = p.parse_args()
     if args.cmd == "save":
         save()
     else:
-        done = restore(overwrite=args.overwrite)
-        print("Restored: " + ", ".join(done) if done else "Nothing to restore.")
+        done = restore()
+        print("Written: " + ", ".join(done) if done else "Already up to date.")
 
 
 if __name__ == "__main__":

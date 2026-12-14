@@ -3,7 +3,7 @@
 Retrieval pipeline (see README):
   1. Query expansion: the LLM rewrites the question and writes a hypothetical answer (optional, `ask` only).
   2. Hybrid search over four signals: BM25 and dense embeddings, each over (a) the Act's passages and
-     (b) the synthetic questions from generate_data.py, which point to the chunk they were written from.
+     (b) the stored questions (data/questions), which point to the chunk they were written from.
   3. Direct lookup of provisions named in the question ("Article 50", "Recital 26", "Annex III").
   4. Reciprocal-rank fusion, cross-encoder re-ranking of the best candidates, and context assembly
      (sibling parts of long articles are added, chapter/section headers are kept).
@@ -14,7 +14,7 @@ Commands:
   python rag.py search "question"  show the retrieved provisions only (CPU, no LLM)
   python rag.py ask "question"     retrieve and answer with Gemma (GPU)
   python rag.py chat               terminal chat with conversation memory (GPU)
-  python rag.py eval               measure retrieval quality on the synthetic questions (CPU)
+  python rag.py eval               measure retrieval quality on the stored questions (CPU)
 """
 import argparse
 import json
@@ -156,9 +156,9 @@ class RagIndex:
             if idxs:
                 questions.append({"question": r["question"], "chunks": idxs, "source": r["source"],
                                   "unit": r["unit"], "answer": r["answer"]})
-        print(f"{len(chunks)} chunks, {len(passages)} passages, {len(questions)} synthetic questions")
+        print(f"{len(chunks)} chunks, {len(passages)} passages, {len(questions)} stored questions")
         if not questions:
-            print("NOTE: no synthetic_qa.jsonl found; the index uses the Act's text only (run generate_data.py for better recall).")
+            print("NOTE: no synthetic_qa.jsonl found; the index uses the Act's text only (run `python data_bundle.py restore`).")
         t0 = time.time()
         p_emb = embedder.encode([p["text"] for p in passages])
         q_emb = embedder.encode([q["question"] for q in questions]) if questions else np.zeros((0, p_emb.shape[1]), np.float32)
@@ -594,21 +594,21 @@ def common_parser():
     common_args.add_argument("--top_k", type=int, default=5, help="Provisions given to the LLM (plus neighbouring parts)")
     common_args.add_argument("--candidates", type=int, default=20, help="Candidates passed to the re-ranker")
     common_args.add_argument("--no_rerank", action="store_true")
-    common_args.add_argument("--no_questions", action="store_true", help="Do not use the synthetic-question index")
-    common_args.add_argument("--question_top", type=int, default=10, help="Chunks taken from each synthetic-question ranking")
+    common_args.add_argument("--no_questions", action="store_true", help="Do not use the stored-question index")
+    common_args.add_argument("--question_top", type=int, default=10, help="Chunks taken from each stored-question ranking")
     common_args.add_argument("--question_weight", type=float, default=1.0,
-                             help="Weight of the synthetic-question signals in the fusion (tune with `eval --ablate`)")
+                             help="Weight of the stored-question signals in the fusion (tune with `eval --ablate`)")
     return common_args
 
 
 def cmd_eval(args):
     index = make_index(args)
     if not index.questions:
-        raise SystemExit("No synthetic questions in the index; run generate_data.py and `python rag.py build` first.")
+        raise SystemExit("No stored questions in the index; run `python data_bundle.py restore` and `python rag.py build` first.")
     rng = np.random.default_rng(args.seed)
     sample = rng.choice(len(index.questions), size=min(args.n, len(index.questions)), replace=False)
     configs = ABLATION_CONFIGS if args.ablate else ABLATION_CONFIGS[-1:]
-    print(f"Retrieval on {len(sample)} synthetic questions (each question is removed from the question index "
+    print(f"Retrieval on {len(sample)} stored questions (each question is removed from the question index "
           f"while it is tested). hit@k = a gold provision is among the top k:")
     for name, cfg in configs:
         if cfg.get("rerank", True) and index.reranker is None:
@@ -649,7 +649,7 @@ def main():
         add_gate_args(sp)
     a.set_defaults(fn=cmd_ask)
     c.set_defaults(fn=cmd_chat)
-    e = sub.add_parser("eval", parents=[common_args], help="retrieval quality on synthetic questions")
+    e = sub.add_parser("eval", parents=[common_args], help="retrieval quality on the stored questions")
     e.add_argument("--n", type=int, default=100)
     e.add_argument("--ablate", action="store_true", help="Also run simpler configurations for comparison")
     e.add_argument("--seed", type=int, default=0)

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 MIN_DRIVER = 580            # CUDA 13 (needed for compute capability 10.x, e.g. GB300)
-MIN_DISK_GB = 150           # 27B + 9B Gemma weights, embedding models, generated data, checkpoints
+MIN_DISK_GB = 150           # 27B + 9B Gemma weights, embedding models, data, checkpoints
 MIN_GPU_GB = 100            # 27B answering model + 9B gate; benchmarks and training need more
 MODELS = ["google/gemma-2-27b-it", "google/gemma-2-9b-it"]
 results = []

@@ -48,7 +48,7 @@
 <rect x="200.0" y="526" width="520" height="154" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
 <text x="460.0" y="563.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">2  Retrieval</text>
 <text x="460.0" y="582.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">BM25 + dense search over the Act's passages and over</text>
-<text x="460.0" y="600.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">the synthetic questions (they point to their source)</text>
+<text x="460.0" y="600.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">the stored questions (they point to their source)</text>
 <text x="460.0" y="618.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">named provisions looked up directly (Article 5, Annex III)</text>
 <text x="460.0" y="636.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">rank fusion, then the cross-encoder re-ranks 20 candidates</text>
 <text x="460.0" y="654.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">context = top 5 provisions + neighbouring parts (≤ 2800 words)</text>

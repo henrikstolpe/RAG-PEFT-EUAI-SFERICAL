@@ -1,15 +1,15 @@
 """LoRA fine-tuning of Gemma 2 (Keras 3, JAX backend) to inject the EU AI Act while guarding against forgetting.
 
-Training mix (built by prepare_data.py and generate_data.py):
+Training mix (docs and template from prepare_data.py, the Q&A from the stored questions in data/questions):
   docs       raw AI Act text with a context header (loss on every token)
   template   exact Q&A: quotes, titles, structure, definitions (loss on the answer only)
-  synthetic  model-written Q&A about every part of the Act (loss on the answer only)
-  replay     the base model's own answers to general prompts, mixed in to prevent forgetting
+  synthetic  the stored Q&A pairs about every part of the Act (synthetic_qa.jsonl; loss on the answer only)
+  replay     optional replay.jsonl (question/answer pairs of general prompts), mixed in to prevent forgetting
 
 Held-out sets are evaluated at step 0 and during training, so you can see learning and forgetting directly:
   act            held-out AI Act Q&A (should go DOWN)
-  general_self   held-out base-model answers (rises if the adapter drifts from the base model's behaviour)
-  general_human  held-out human-written replies (should stay roughly flat)
+  general_self   held-out replay samples (rises if the adapter drifts from the base model's behaviour)
+  general_human  optional general_human_val.jsonl: held-out human-written replies (should stay roughly flat)
 """
 import argparse
 import json
@@ -49,7 +49,7 @@ def parse_args():
     p.add_argument("--lora_targets", nargs="+", default=DEFAULT_TARGETS, help="Names of the layers that get LoRA adapters")
     p.add_argument("--replay_ratio", type=float, default=1.0,
                    help="Replay samples per epoch as a fraction of the AI Act samples (0 disables replay)")
-    p.add_argument("--val_frac", type=float, default=0.03, help="Fraction of synthetic Q&A / replay held out for evaluation")
+    p.add_argument("--val_frac", type=float, default=0.03, help="Fraction of the stored Q&A / replay data held out for evaluation")
     p.add_argument("--max_samples", type=int, default=0, help="Use at most N samples per source (quick smoke test)")
     p.add_argument("--dtype", default="bfloat16")
     p.add_argument("--log_steps", type=int, default=5, help="Print a log line every N optimizer steps")
@@ -204,13 +204,13 @@ def main():
     docs, template, synthetic, replay = read("docs"), read("template"), read("synthetic_qa"), read("replay")
     human_val = read("general_human_val")
     if not docs:
-        raise SystemExit(f"No data in {data_dir}. Run `python prepare_data.py` (and `python generate_data.py`) first.")
+        raise SystemExit(f"No data in {data_dir}. Run `python prepare_data.py` and `python data_bundle.py restore` first.")
     if not synthetic:
         print("WARNING: synthetic_qa.jsonl not found; training on docs + template Q&A only. "
-              "Run `python generate_data.py` for much better knowledge recall.")
+              "Run `python data_bundle.py restore` for much better knowledge recall.")
     if not replay and args.replay_ratio > 0:
-        print("WARNING: replay.jsonl not found; run `python generate_data.py --skip_qa --skip_oos --replay_answers`. "
-              "Training without replay data increases the risk of forgetting.")
+        print("WARNING: replay.jsonl not found; training without replay data increases the risk of forgetting "
+              "(use --replay_ratio 0 to silence this).")
 
     def split(rows, n_val):
         order = rng.permutation(len(rows))

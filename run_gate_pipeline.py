@@ -4,10 +4,10 @@ Steps (each is skipped when its result already exists and is up to date, so the 
 interruption; use --force to redo the gate steps):
 
   1  prepare_data.py          parse the Act into chunks (CPU, seconds)
-  2  generate_data.py         synthetic Q&A and out-of-scope questions with the base model, plus the general prompts
-                              (GPU; minutes on a GB300; resumable; skipped when its stages are marked done)
+  2  stored questions         unpack data/questions/ (hand-written Q&A, out-of-scope questions, general prompts) into
+                              data/processed/ (seconds)
   3  rag.py build             embedding index (CPU, minutes)
-  4  build_gate_data.py       gate training/validation data (CPU, 10-30 minutes)
+  4  build_gate_data.py       gate training/validation data (CPU, about 15 minutes; skipped when it is stored too)
   5  gate.py calibrate        reranker threshold, so the evaluation can report both gates (seconds)
   6  train_gate.py            the Gemma gate: LoRA adapter on a Gemma model (GPU)
   7  gate.py calibrate        threshold of the Gemma gate on the validation data (GPU, minutes)
@@ -25,7 +25,7 @@ import data_bundle
 
 DATA = Path("data/processed")
 EVAL = Path("data/eval")
-BUNDLE = Path("data/generated")
+BUNDLE = Path("data/questions")
 INDEX = Path("data/rag_index/meta.json")
 CALIBRATION = DATA / "gate_calibration.json"
 ADAPTER_FILE = "lora_weights.lora.h5"
@@ -54,55 +54,42 @@ def index_ready():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model", default=None, help="Base model for the data generation (default: the project default, Gemma 2 27B)")
     p.add_argument("--gate_model", default=DEFAULT_GATE_MODEL, help="Model of the gate")
     p.add_argument("--gate_dir", default="outputs/gate-lora", help="Where the gate adapter is saved")
     p.add_argument("--epochs", type=int, default=2, help="Gate training epochs")
     p.add_argument("--train_rerank", action="store_true",
                    help="Build the gate training contexts with the re-ranker too (slower, matches the real pipeline better)")
-    p.add_argument("--skip_generate", action="store_true", help="Do not run generate_data.py (the generated data already exists)")
-    p.add_argument("--force_generate", action="store_true", help="Run generate_data.py even if its stages are marked done")
     p.add_argument("--force", action="store_true", help="Redo the gate steps: gate data, training and calibration")
     p.add_argument("--dry_run", action="store_true", help="Only show which steps would run")
     args = p.parse_args()
 
     py = sys.executable
     adapter = Path(args.gate_dir) / ADAPTER_FILE
-    # Questions stored in the repository (data/generated) are unpacked first, so a new machine need not generate them.
-    restored = [] if args.force_generate else data_bundle.restore(DATA, EVAL, BUNDLE, dry_run=args.dry_run)
+
+    # The questions come only from the repository: data/processed is made equal to data/questions (step 2). When the
+    # questions change, the gate data built from the old ones is deleted and rebuilt.
+    problem = data_bundle.check_stored(BUNDLE)
+    if problem:
+        raise SystemExit(problem)
+    restored = data_bundle.restore(DATA, EVAL, BUNDLE, dry_run=args.dry_run)
+    qa_written = [n for n in restored if n in data_bundle.QA_FILES]
     if restored:
-        print(f"Stored data in {BUNDLE}: {'would use' if args.dry_run else 'restored'} {', '.join(restored)}", flush=True)
-
-    def have(name):
-        return (DATA / name).exists() or name in restored
-
-    gen = [py, "generate_data.py"] + (["--model", args.model] if args.model else [])
-    for marker, name, flag in ((".qa_done", "synthetic_qa.jsonl", "--skip_qa"), (".oos_done", "oos_questions.jsonl", "--skip_oos")):
-        if ((DATA / marker).exists() or name in restored) and not args.force_generate:
-            gen.append(flag)
-    # general_prompts.jsonl is new; data from an earlier version has the same prompts in replay.jsonl
-    generated = all((DATA / m).exists() or n in restored for m, n in ((".qa_done", "synthetic_qa.jsonl"), (".oos_done", "oos_questions.jsonl"))) \
-        and (have("general_prompts.jsonl") or have("replay.jsonl"))
+        print(f"Stored questions in {BUNDLE}: {'would write' if args.dry_run else 'wrote'} {', '.join(restored)}", flush=True)
 
     # The gate data is current when it was built from the present questions and test data (content fingerprint, not file times,
     # so data unpacked from the repository counts too).
     gate_files = [DATA / n for n in data_bundle.GATE_FILES]
-    if all(f.exists() for f in gate_files):
-        if (DATA / data_bundle.META).exists():
-            gate_data_ok = data_bundle.gate_data_current(DATA, EVAL)
-        else:  # built before the fingerprint existed: judge by file times once, then record it
-            prompts_files = (DATA / "general_prompts.jsonl", DATA / "replay.jsonl")
-            gate_data_ok = all(newer(f, INDEX, DATA / "oos_questions.jsonl", *prompts_files) for f in gate_files)
-            if gate_data_ok and not args.dry_run:
-                data_bundle.write_gate_meta(DATA, EVAL)
+    if args.dry_run and qa_written:  # the old gate data would be deleted
+        gate_data_ok = all(n in restored for n in data_bundle.GATE_FILES)
+    elif all(f.exists() for f in gate_files):
+        gate_data_ok = data_bundle.gate_data_current(DATA, EVAL)
     else:
         gate_data_ok = all(n in restored for n in data_bundle.GATE_FILES)
 
-    # (number, title, command, needed now?)
+    # (number, title, command, needed now?); step 2 was done above
     steps = [
         (1, "prepare_data.py: parse the Act", [py, "prepare_data.py"], not (DATA / "chunks.jsonl").exists()),
-        (2, "generate_data.py: synthetic questions and out-of-scope questions (GPU)", gen,
-         not args.skip_generate and (args.force_generate or not generated)),
+        (2, f"stored questions: {BUNDLE} -> {DATA}", None, bool(qa_written)),
         (3, "rag.py build: embedding index", [py, "rag.py", "build"], not index_ready()),
         (4, "build_gate_data.py: gate training and validation data",
          [py, "build_gate_data.py"] + (["--train_rerank"] if args.train_rerank else []), not gate_data_ok or args.force),
@@ -121,6 +108,13 @@ def main():
 
     forced, t_all = set(), time.time()
     for number, title, cmd, needed in steps:
+        if cmd is None:
+            state = (f"{'would write' if args.dry_run else 'wrote'} {', '.join(qa_written)}" if qa_written
+                     else "skip (already up to date)")
+            print(f"\n=== {number}. {title}: {state}", flush=True)
+            if qa_written:
+                forced |= invalidates[number]
+            continue
         run = needed or number in forced
         print(f"\n=== {number}. {title}: {'RUN' if run else 'skip (already done)'}", flush=True)
         if not run:
@@ -139,9 +133,10 @@ def main():
     extra = (f" --gate_model {args.gate_model}" if args.gate_model != DEFAULT_GATE_MODEL else "") + \
             (f" --gate_dir {args.gate_dir}" if args.gate_dir != "outputs/gate-lora" else "")
     print(f"\nFinished in {(time.time() - t_all) / 60:.1f} min. Next: python run_gate_eval.py{extra}")
-    if not (BUNDLE / "manifest.json").exists() and not args.dry_run:
-        print(f"Tip: `python data_bundle.py save` packs the generated questions into {BUNDLE}; committed to the repository, "
-              f"a new machine can skip steps 2 and 4.")
+    stored_gate = json.loads((BUNDLE / "manifest.json").read_text(encoding="utf-8")).get("gate_inputs")
+    if not stored_gate and not args.dry_run and data_bundle.gate_data_current(DATA, EVAL):
+        print(f"Tip: `python data_bundle.py save` adds the gate data to {BUNDLE}; committed to the repository, "
+              f"a new machine can skip step 4.")
 
 
 if __name__ == "__main__":

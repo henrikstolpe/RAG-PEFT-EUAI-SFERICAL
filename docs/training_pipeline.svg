@@ -25,22 +25,22 @@
 <text x="905.0" y="255.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">docs.jsonl · template.jsonl</text>
 <path d="M 550,232.0 L 660,232.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <path d="M 290,286 L 290,320" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-<rect x="30" y="320" width="520" height="108" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
-<text x="290.0" y="352.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">2  generate_data.py</text>
-<text x="290.0" y="371.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Unpacks the stored questions (data/generated/): about 1,900</text>
-<text x="290.0" y="389.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Q&amp;A, 480 out-of-scope questions, 586 general prompts</text>
-<text x="290.0" y="407.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Without them, the untuned 27B model writes them instead</text>
-<text x="540" y="337" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">skipped with stored questions · else GPU</text>
+<rect x="30" y="320" width="520" height="108" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
+<text x="290.0" y="352.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">2  stored questions</text>
+<text x="290.0" y="371.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Unpacks data/questions/ into data/processed/:</text>
+<text x="290.0" y="389.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">about 1,900 hand-written Q&amp;A pairs, 480 out-of-scope</text>
+<text x="290.0" y="407.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">questions and 586 general prompts (no model involved)</text>
+<text x="540" y="337" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · seconds</text>
 <rect x="660" y="329.0" width="490" height="90" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
 <text x="905.0" y="352.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/</text>
 <text x="905.0" y="370.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">synthetic_qa.jsonl · oos_questions.jsonl</text>
-<text x="905.0" y="388.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">general_prompts.jsonl · general_human_val.jsonl</text>
-<text x="905.0" y="406.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">stage markers .qa_done / .oos_done</text>
+<text x="905.0" y="388.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">general_prompts.jsonl</text>
+<text x="905.0" y="406.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">gate data too, when it is stored</text>
 <path d="M 550,374.0 L 660,374.0" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <path d="M 290,428 L 290,462" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <rect x="30" y="462" width="520" height="108" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
 <text x="290.0" y="503.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">3  rag.py build</text>
-<text x="290.0" y="522.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Embed the passages and the synthetic questions</text>
+<text x="290.0" y="522.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Embed the passages and the stored questions</text>
 <text x="290.0" y="540.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">(BAAI/bge-base-en-v1.5, ONNX on the CPU)</text>
 <text x="540" y="479" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · minutes</text>
 <rect x="660" y="480.0" width="490" height="72" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>

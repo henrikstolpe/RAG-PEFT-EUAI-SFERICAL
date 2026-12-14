@@ -2,7 +2,7 @@
 
 Needs no GPU and no third-party packages. Writes to --out_dir:
   chunks.jsonl    structured chunks (recitals, articles, annexes) with metadata
-  qa_units.jsonl  chunks grouped for synthetic Q&A generation (generate_data.py)
+  qa_units.jsonl  the provision units that the stored questions (data/questions) refer to by id
   docs.jsonl      raw-text training documents (every chunk, with a context header)
   template.jsonl  exact Q&A built by templates (quotes, titles, structure, definitions)
 """
@@ -229,7 +229,7 @@ def header(c):
 
 
 def make_qa_units(chunks):
-    """Group consecutive short recitals so synthetic Q&A can cover cross-references."""
+    """Group consecutive short recitals into units (the stored questions can then cover cross-references)."""
     units, group = [], []
 
     def flush():
