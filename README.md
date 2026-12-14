@@ -33,7 +33,7 @@ answer + citation check (are the cited provisions retrieved? are the quotes verb
 | Answerability gate | Gemma 2 9B Instruct + a LoRA adapter trained by [train_gate.py](train_gate.py) | **yes** | GPU |
 | Answering model | Gemma 2 27B Instruct, untuned | no | GPU; replaceable (see below) |
 
-The answering model is created in one place, `make_llm` in [rag.py](rag.py): replace it with any client that offers `generate(prompt) -> str` (for example a call to a vLLM server) and query expansion, answering and the evaluation all use it. The 27B model is also used once, offline, to write the synthetic questions that serve as search keys and as training data for the gate.
+The answering model is created in one place, `make_llm` in [rag.py](rag.py): replace it with any client that offers `generate(prompt) -> str` (for example a call to a vLLM server) and query expansion, answering and the evaluation all use it. The questions that serve as search keys and as training data for the gate are stored in the repository ([data/generated/](data/generated)); `generate_data.py` can also let the 27B model write them.
 
 ## Quick start on a new machine
 
@@ -59,7 +59,7 @@ python rag.py chat --gate gemma --gate_adapter outputs/gate-lora           # 3. 
 # optional, if you have a browser: python chat_server.py --gate gemma --gate_adapter outputs/gate-lora   # then open http://localhost:8000
 ```
 
-Only the answerability gate is trained (a LoRA adapter on Gemma 2 9B). The 27B answering model is never trained: it writes the synthetic questions in step 1 and answers questions in steps 2 and 3.
+Only the answerability gate is trained (a LoRA adapter on Gemma 2 9B). The 27B answering model is never trained: it answers questions in steps 2 and 3 (and writes the questions only if you generate them with `generate_data.py` instead of using the stored ones).
 
 ## Installation
 
@@ -113,7 +113,7 @@ python run_gate_eval.py         # the whole evaluation with the trained Gemma ga
 | # | Step | What | Where |
 |---|---|---|---|
 | 1 | `prepare_data.py` | parse the Act into 180 recitals, 113 articles and 13 annexes (footnotes and page headers removed) | CPU, seconds |
-| 2 | `generate_data.py` | the base model writes synthetic questions about every part of the Act (3 styles) and out-of-scope questions; general prompts are saved without a model | GPU, minutes on a GB300 (longer on smaller GPUs), resumable |
+| 2 | `generate_data.py` | uses the stored questions in `data/generated/` (skipped on a new machine); otherwise the base model writes questions about every part of the Act (3 styles) and out-of-scope questions, and general prompts are saved without a model | GPU, minutes on a GB300 (longer on smaller GPUs), resumable |
 | 3 | `rag.py build` | embedding index of the passages and the synthetic questions | CPU, minutes |
 | 4 | `build_gate_data.py` | gate training and validation data | CPU, 10-30 minutes |
 | 5 | `gate.py calibrate --gate reranker` | threshold of the free re-ranker gate (baseline) | seconds |
@@ -122,14 +122,14 @@ python run_gate_eval.py         # the whole evaluation with the trained Gemma ga
 
 New upstream data invalidates the later steps automatically. Options: `--dry_run` (show the plan), `--force` (redo gate data, training and calibration), `--train_rerank` (build the gate training contexts with the re-ranker too: slower, closer to the real pipeline), `--gate_model hf://google/gemma-2-27b-it`, `--epochs`, `--skip_generate`, `--force_generate` (ignore stored questions and generate them again).
 
-**Storing the generated questions (steps 2 and 4).** The questions written by the 27B model and the gate data built from them are the same on every machine, so they can be kept in the repository instead of being regenerated. After a pipeline run, on the machine that has the files:
+**The questions are stored in the repository (`data/generated/`).** It holds about 1,900 question-and-answer pairs (8 per provision of the Act: factual, scenario and explanatory), 480 out-of-scope questions (15 topics) and 586 general prompts, written by hand from the text of the Act, together with a manifest. On a new machine, `python run_gate_pipeline.py` unpacks them first and skips step 2 (it prints `Stored data in data/generated: restored ...`), so no model has to write questions. Step 4 (the gate data, CPU, about 15 minutes) still runs once per machine, because it needs the index. To keep its result as well, run this on a machine that has finished the pipeline:
 
 ```bash
-python data_bundle.py save                 # packs them, gzipped, into data/generated/
-git add data/generated && git commit -m "Store generated questions" && git push
+python data_bundle.py save                 # adds the gate data to data/generated/ (gzipped)
+git add data/generated && git commit -m "Store gate data" && git push
 ```
 
-On a new machine, `python run_gate_pipeline.py` unpacks `data/generated/` first and skips steps 2 and 4 (it prints `Stored data in data/generated: restored ...`). Only the index (about a minute), the gate training and the calibrations still run. The stored files are used only if they match the Act text and, for the gate data, the hand-written test questions in `data/eval` (fingerprints in `data/generated/manifest.json`); if you change those, the affected steps run again and you can store the new files with `python data_bundle.py save`. Existing files in `data/processed/` are never overwritten.
+Then new machines skip step 4 too. The stored files are used only if they match the Act text and, for the gate data, the hand-written test questions in `data/eval` (fingerprints in `data/generated/manifest.json`); otherwise the affected steps run again. Existing files in `data/processed/` are never overwritten; to switch a machine to the stored questions, run `python data_bundle.py restore --overwrite` (it also deletes the old gate data, which is then rebuilt, and the gate is retrained). To let the 27B model write the questions instead, delete the stored ones or use `--force_generate`.
 
 **`run_gate_eval.py`** runs the validation of the test data, the calibration if still missing, the retrieval accuracy, the Gemma gate on the hand-written questions, and the leakage evaluation with the gate in the loop (30-60 minutes). The detailed output goes to `outputs/eval_rag/run_gate_eval.log` (one heartbeat line per minute on screen; `--verbose` shows everything). The result is five values, also saved to `outputs/eval_rag/summary_gemma_gate.txt`:
 
@@ -203,7 +203,7 @@ Command-line chat (`rag.py chat`):
 5. **Context**: the top 5 provisions plus neighbouring parts of long articles, with chapter and section headers (about 2800 words at most).
 6. **Answer with checks**: the model must cite provisions and quote exactly; the script warns about cited provisions that were not retrieved and quotes that are not verbatim in the retrieved text.
 
-`python rag.py eval --ablate` measures retrieval on held-out synthetic questions for BM25 only, dense only, hybrid, hybrid with the question index and the full pipeline (tune `--question_weight`, `--candidates`, `--top_k`). Those questions come from the same model that wrote the index, so [eval_rag.py](eval_rag.py) (below) is the more honest measurement.
+`python rag.py eval --ablate` measures retrieval on held-out synthetic questions for BM25 only, dense only, hybrid, hybrid with the question index and the full pipeline (tune `--question_weight`, `--candidates`, `--top_k`). Those questions come from the same source as the index, so [eval_rag.py](eval_rag.py) (below) is the more honest measurement.
 
 ### The answerability gate ([gate.py](gate.py), [train_gate.py](train_gate.py), [build_gate_data.py](build_gate_data.py))
 
@@ -269,7 +269,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 ## Limits (please read)
 
 - The system retrieves and quotes provisions, but a language model can still misread them. Check the cited provisions yourself, and never treat the output as legal advice.
-- The synthetic questions are model-written and the gate labels are automatic; review samples before trusting the results.
+- The questions in `data/generated/` were written from the Act by the same assistant that wrote the hand-written evaluation questions in `data/eval`, so they share a writing style, and the gate labels are automatic. Near-duplicates of evaluation questions are removed, but the evaluation is less independent than with questions from another source; review samples before trusting the results.
 - The Act text in [data/euaiact.txt](data/euaiact.txt) is the Official Journal version of 12 July 2024. Later guidance, delegated acts or amendments are not included.
 - The evaluation sets are small (22 fact and 12 unanswerable questions), so differences of a few percent are noise; read the confidence intervals in the detailed output.
 

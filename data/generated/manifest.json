@@ -1,0 +1,18 @@
+{
+ "act_sha256": "b178e031be8662097824b17f1535374da3afb33be16d154464242889d5af96c3",
+ "gate_inputs": null,
+ "files": {
+  "synthetic_qa.jsonl": {
+   "lines": 1926,
+   "bytes": 247752
+  },
+  "oos_questions.jsonl": {
+   "lines": 480,
+   "bytes": 16361
+  },
+  "general_prompts.jsonl": {
+   "lines": 586,
+   "bytes": 21245
+  }
+ }
+}

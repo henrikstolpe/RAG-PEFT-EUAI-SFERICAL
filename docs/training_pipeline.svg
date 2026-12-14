@@ -27,10 +27,10 @@
 <path d="M 290,286 L 290,320" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <rect x="30" y="320" width="520" height="108" rx="10" fill="#e6f4ea" stroke="#1a7f4b" stroke-width="1.6"/>
 <text x="290.0" y="352.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">2  generate_data.py</text>
-<text x="290.0" y="371.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">The untuned Gemma 2 27B writes questions about every</text>
-<text x="290.0" y="389.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">part of the Act (3 styles), out-of-scope questions,</text>
-<text x="290.0" y="407.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">and saves general prompts for the gate (no model)</text>
-<text x="540" y="337" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">GPU · minutes on a GB300 · resumable</text>
+<text x="290.0" y="371.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Unpacks the stored questions (data/generated/): about 1,900</text>
+<text x="290.0" y="389.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Q&amp;A, 480 out-of-scope questions, 586 general prompts</text>
+<text x="290.0" y="407.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">Without them, the untuned 27B model writes them instead</text>
+<text x="540" y="337" font-size="12" font-weight="600" fill="#1a7f4b" text-anchor="end">skipped with stored questions · else GPU</text>
 <rect x="660" y="329.0" width="490" height="90" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
 <text x="905.0" y="352.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/</text>
 <text x="905.0" y="370.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">synthetic_qa.jsonl · oos_questions.jsonl</text>

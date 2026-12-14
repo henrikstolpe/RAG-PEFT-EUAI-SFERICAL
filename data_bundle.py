@@ -3,6 +3,7 @@
   python data_bundle.py save      pack data/processed/{synthetic_qa,oos_questions,general_prompts,gate_train,gate_val}.jsonl
                                   into data/generated/*.gz (commit that folder)
   python data_bundle.py restore   unpack them into data/processed/ (run_gate_pipeline.py does this by itself)
+  python data_bundle.py restore --overwrite   also replace question files that already exist there
 
 The stored files are only used when they were made for the same Act text (and, for the gate data, the same
 hand-written test questions in data/eval), checked with fingerprints in data/generated/manifest.json.
@@ -99,8 +100,10 @@ def save(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT):
     print(f"Stored in {bundle_dir}. Commit it: git add {bundle_dir} && git commit -m 'Store generated questions'")
 
 
-def restore(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT, dry_run=False):
-    """Unpack stored files that are missing in data_dir; returns the names restored (or that would be, with dry_run)."""
+def restore(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT, dry_run=False, overwrite=False):
+    """Unpack stored files that are missing in data_dir; returns the names restored (or that would be, with dry_run).
+
+    With overwrite=True existing question files are replaced by the stored ones (the steps built from them then run again)."""
     data_dir, bundle_dir = Path(data_dir), Path(bundle_dir)
     manifest_path = bundle_dir / "manifest.json"
     if not manifest_path.exists():
@@ -114,7 +117,7 @@ def restore(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT, dry_run=Fa
 
     def take(name):
         src = bundle_dir / (name + ".gz")
-        if name in manifest["files"] and src.exists() and not (data_dir / name).exists():
+        if name in manifest["files"] and src.exists() and (overwrite or not (data_dir / name).exists()):
             if not dry_run:
                 _unpack(src, data_dir / name)
             restored.append(name)
@@ -126,6 +129,10 @@ def restore(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT, dry_run=Fa
             if name in restored:
                 (data_dir / marker).touch()
     stored_inputs = manifest.get("gate_inputs")
+    if overwrite:  # the old gate data was built from the replaced questions
+        for n in GATE_FILES + [META]:
+            if not dry_run:
+                (data_dir / n).unlink(missing_ok=True)
     if stored_inputs and not any((data_dir / n).exists() for n in GATE_FILES):
         if dry_run or gate_inputs(data_dir, eval_dir, act) == stored_inputs:
             for n in GATE_FILES:
@@ -140,11 +147,12 @@ def restore(data_dir=DATA, eval_dir=EVAL, bundle_dir=BUNDLE, act=ACT, dry_run=Fa
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=["save", "restore"])
+    p.add_argument("--overwrite", action="store_true", help="restore: replace existing question files (and delete the gate data built from them)")
     args = p.parse_args()
     if args.cmd == "save":
         save()
     else:
-        done = restore()
+        done = restore(overwrite=args.overwrite)
         print("Restored: " + ", ".join(done) if done else "Nothing to restore.")
 
 
