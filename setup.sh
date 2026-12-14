@@ -69,4 +69,5 @@ Setup finished. Next steps:
   export HF_TOKEN="hf_..."                   # a read token; accept the Gemma licences first (see README)
   python run_gate_pipeline.py                # data, index, gate training
   python run_gate_eval.py                    # evaluation with the trained gate
+  python rag.py chat --gate gemma --gate_adapter outputs/gate-lora   # chat in the terminal
 EOF

@@ -5,7 +5,7 @@
 
 It uses exactly the pipeline of `rag.py ask` (query expansion, retrieval, answerability gate, answer, citation checks)
 and adds conversation memory: a follow-up such as "and what about deployers?" is first rewritten into a standalone
-question with the answering model, and the rewritten question is shown. Models are loaded once at start-up.
+question with the answering model, and the rewritten question is shown. Models are loaded and compiled once at start-up.
 
 Notes: no new dependencies (Python standard library only). The server listens on 127.0.0.1 only. There is no
 login: if you bind another address with --host, restrict access in the network and list the host names that
@@ -179,6 +179,7 @@ def main():
     p.add_argument("--allow_host", action="append", default=[], help="Extra host name that browsers use to reach the server")
     p.add_argument("--no_expand", action="store_true", help="Skip LLM query expansion (faster, a little less accurate)")
     p.add_argument("--expansions", type=int, default=3)
+    p.add_argument("--no_warmup", action="store_true", help="Skip compiling the models at start-up (the first questions are then slow)")
     G.add_gate_args(p)
     args = p.parse_args()
     if args.model is None:
@@ -193,6 +194,8 @@ def main():
     print("Loading the answerability gate ..." if args.gate != "none" else
           "No answerability gate (add --gate gemma --gate_adapter outputs/gate-lora to refuse unanswerable questions).", flush=True)
     gate = G.make_gate(args)
+    if not args.no_warmup:
+        rag.warm_up(llm, gate)
     description = (f"answering model: {args.model} (untuned) | gate: " +
                    (f"{gate.name}" if gate else "none") + f" | query expansion: {'off' if args.no_expand else 'on'}")
     service = ChatService(index, llm, gate, expand=not args.no_expand, expansions=args.expansions, top_k=args.top_k,

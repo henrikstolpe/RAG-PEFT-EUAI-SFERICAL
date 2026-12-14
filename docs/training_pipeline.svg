@@ -55,7 +55,7 @@
 <text x="290.0" y="674.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">provision in context. No = source removed (hard negative),</text>
 <text x="290.0" y="692.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">out-of-scope, general. Validation = unseen provisions;</text>
 <text x="290.0" y="710.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">near-duplicates of data/eval are dropped</text>
-<text x="540" y="621" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · 10-30 min</text>
+<text x="540" y="621" font-size="12" font-weight="600" fill="#1f5fbf" text-anchor="end">CPU · about 15 min</text>
 <rect x="660" y="632.0" width="490" height="72" rx="10" fill="#fff8e1" stroke="#b26a00" stroke-width="1.6"/>
 <text x="905.0" y="655.0" font-size="14" font-weight="700" fill="#1c2026" text-anchor="middle">data/processed/</text>
 <text x="905.0" y="673.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">gate_train.jsonl (up to ~3,900 examples)</text>

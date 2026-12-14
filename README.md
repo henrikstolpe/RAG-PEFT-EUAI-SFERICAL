@@ -40,7 +40,7 @@ The answering model is created in one place, `make_llm` in [rag.py](rag.py): rep
 You need:
 
 - a Linux machine with an NVIDIA GPU (tested target: **GB300**, aarch64, driver 580 or newer) with about 100 GB of GPU memory
-- **about 150 GB of free disk** (model weights ~75 GB, plus packages, generated data and checkpoints; set `HF_HOME` to a large disk if your home directory is small)
+- **about 150 GB of free disk** (model weights ~75 GB, plus packages, data and checkpoints; set `HF_HOME` to a large disk if your home directory is small)
 - Python 3.11 or 3.12 with the `venv` module, and git (Ubuntu: `sudo apt install -y git python3-venv`)
 - a Hugging Face account that has accepted the Gemma licences (see "Hugging Face access" below)
 
@@ -71,7 +71,7 @@ Only the answerability gate is trained (a LoRA adapter on Gemma 2 9B). The 27B a
 | GPU | NVIDIA, tested on GB300 (compute capability 10.3, 284 GB). About 100 GB of GPU memory are needed for the 27B answerer plus the 9B gate; with less, use smaller models (`--model`, `--gate_model`) |
 | NVIDIA driver | **580 or newer** (CUDA 13). The CUDA toolkit is **not** needed: the CUDA libraries come with the pip packages |
 | Python | 3.11 or 3.12 with the `venv` module (Ubuntu 24.04 ships 3.12; on 22.04 install 3.11 or 3.12, for example from the deadsnakes PPA or with `uv`) |
-| Disk | about 150 GB free: 27B weights (~55 GB), 9B weights (~19 GB), embedding models (~1.5 GB), packages (~10 GB), generated data and checkpoints. Set `HF_HOME` to a large disk if your home directory is small |
+| Disk | about 150 GB free: 27B weights (~55 GB), 9B weights (~19 GB), embedding models (~1.5 GB), packages (~10 GB), data and checkpoints. Set `HF_HOME` to a large disk if your home directory is small |
 | Containers | start with GPU access (for example `--gpus all`); `nvidia-smi` must work inside |
 | Internet | PyPI and Hugging Face Hub |
 
@@ -151,11 +151,11 @@ python chat_server.py --gate gemma --gate_adapter outputs/gate-lora     # then o
 ssh -L 8000:localhost:8000 <the GPU machine>                            # on your own computer, if the server runs remotely
 ```
 
-[chat_server.py](chat_server.py) loads the models once (a few minutes) and serves a browser chat ([web/chat.html](web/chat.html)). It runs exactly the pipeline of `rag.py ask` and adds:
+[chat_server.py](chat_server.py) loads the models once (a few minutes), compiles them for the GPU like the terminal chat (`--no_warmup` skips this) and serves a browser chat ([web/chat.html](web/chat.html)). It runs exactly the pipeline of `rag.py chat` and adds:
 - **conversation memory**: a follow-up such as "and what about deployers?" is first rewritten into a standalone question by the answering model, and the rewritten question is shown ("Searched for: ...");
 - **the gate decision** (score and threshold) and a clear "not answerable from the retrieved provisions" message when the gate refuses;
 - **the provisions used**, expandable, with their relevance, so the answer can be checked against the source text, and the citation warnings of the answer check;
-- a progress line for each stage (an answer takes tens of seconds with the 27B model; `--no_expand` skips the query-expansion step and is faster).
+- a progress line for each stage (once the models are compiled, an answer takes about 10 seconds with the 27B model on a GB300; `--no_expand` skips the query-expansion step and is faster).
 
 It needs no additional packages, listens on this machine only (`--host`, `--port` to change), and processes one question at a time (others wait). There is **no login**: if you bind another address, restrict access in the network and list the host names browsers use with `--allow_host`. Answers are not logged. Model output is shown as plain text, never as HTML.
 
@@ -165,7 +165,7 @@ It needs no additional packages, listens on this machine only (`--host`, `--port
 python rag.py chat --gate gemma --gate_adapter outputs/gate-lora
 ```
 
-It loads the models once (a few minutes), then compiles them for the GPU ("Warming up ..."; several minutes the first time on a machine, much faster afterwards because compiled programs are cached in `.cache/jax`; `--no_warmup` skips this, and the first questions are then slow instead). Then it shows a `You:` prompt. Type a question and press Enter; follow-up questions are understood (they are rewritten into standalone questions, shown as `Searching for: ...`). `/new` forgets the conversation; an empty line, `/quit` or Ctrl-D quits. Each answer prints the retrieved provisions, the gate decision (score and threshold), the answer, any citation warnings and the time of each stage (`Time: query expansion ..., retrieval ..., gate ..., answer ...`). Add `--no_expand` for faster answers.
+It loads the models once (a few minutes), then compiles them for the GPU ("Warming up ..."; several minutes the first time on a machine, much faster afterwards because compiled programs are cached in `.cache/jax`; `--no_warmup` skips this, and the first questions are then slow instead). Then it shows a `You:` prompt. Type a question and press Enter; follow-up questions are understood (they are rewritten into standalone questions, shown as `Searching for: ...`). `/new` forgets the conversation; an empty line, `/quit` or Ctrl-D quits. Each answer prints the retrieved provisions, the gate decision (score and threshold), the answer, any citation warnings and the time of each stage. Measured on a GB300 after the warm-up: `Time: query expansion 2.5s, retrieval 1.5s, gate 0.2s, answer 4.7s (total 8.9s)`; a refused question skips the answer stage. The warm-up itself took about 40 s for the answering model and 93 s for the gate on the first start. Add `--no_expand` for faster answers.
 
 Other commands:
 
@@ -196,7 +196,7 @@ Command-line chat (`rag.py chat`):
 
 ### Retrieval ([rag.py](rag.py))
 
-1. **Query expansion** (`ask`): the LLM writes 3 rephrasings with the Act's terminology and a short hypothetical answer; all are searched (`--no_expand` to skip).
+1. **Query expansion** (`ask` and `chat`): the LLM writes 3 rephrasings with the Act's terminology and a short hypothetical answer; all are searched (`--no_expand` to skip).
 2. **Hybrid search**: BM25 (keywords such as "Article 50") and dense embeddings, each over the Act's passages and over the stored questions, which point to the chunk they were written for. A user question is often closer to a similar question than to a legal paragraph. Only the *questions* are used as keys; the stored answers are never shown to the answering model.
 3. **Named provisions**: "Article 5", "Recital 26" or "Annex III" in the question are looked up directly.
 4. **Fusion and re-ranking**: reciprocal-rank fusion, then a cross-encoder re-ranks the best 20 candidates.
@@ -257,18 +257,19 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 | `run_gate_pipeline.py`, `run_gate_eval.py` | the two commands that run everything |
 | `prepare_data.py` | parse the Act into chunks and provision units |
 | `data_bundle.py`, `data/questions/` | the stored questions (Q&A, out-of-scope questions, general prompts), unpacked by the pipeline; optionally the gate data |
-| `rag.py` | index, retrieval, query expansion, answering, `ask` / `search` / `build` |
+| `rag.py` | index, retrieval, query expansion, answering, `chat` / `ask` / `search` / `build` / `eval` |
 | `chat_server.py`, `web/chat.html` | the browser chat interface |
 | `gate.py`, `build_gate_data.py`, `train_gate.py` | the answerability gate |
 | `eval_rag.py`, `data/eval/` | retrieval and leakage evaluation |
 | `benchmark.py` | GPU speed comparison |
 | `docs/` | SVG diagrams: architecture, training pipeline, command-line chat flow |
-| `common.py` | environment settings shared by all GPU scripts (JAX backend, quiet logs, memory fraction) |
+| `common.py` | environment settings shared by all GPU scripts (JAX backend, quiet logs, memory fraction, compile cache in `.cache/jax`) |
 | `train.py`, `inference.py` | optional fine-tuning experiment, not used by the RAG system (below) |
 
 ## Limits (please read)
 
 - The system retrieves and quotes provisions, but a language model can still misread them. Check the cited provisions yourself, and never treat the output as legal advice.
+- The gate is a yes/no decision. A question the Act answers only partly or indirectly (for example, how a company may store chat data, which is mostly a GDPR matter) can be refused, and casual wording can score lower than the Act's own terms. A refusal still lists the closest provisions; asking in the Act's vocabulary (provider, deployer, high-risk AI system, logs) works best. Judge the gate by the five evaluation values, not by single questions.
 - The questions in `data/questions/` were written from the Act by the same assistant that wrote the hand-written evaluation questions in `data/eval`, so they share a writing style, and the gate labels are automatic. Near-duplicates of evaluation questions are removed, but the evaluation is less independent than with questions from another source; review samples before trusting the results.
 - The Act text in [data/euaiact.txt](data/euaiact.txt) is the Official Journal version of 12 July 2024. Later guidance, delegated acts or amendments are not included.
 - The evaluation sets are small (22 fact and 12 unanswerable questions), so differences of a few percent are noise; read the confidence intervals in the detailed output.
@@ -279,7 +280,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 - **JAX shows only `CpuDevice`:** `pip list | grep -i jax` must list `jax-cuda13-plugin` and `jax-cuda13-pjrt` (0.9.2); `nvidia-smi` must show driver 580 or newer (inside a container: started with GPU access?); `JAX_PLATFORMS=cuda python -c "import jax; print(jax.devices())"` prints the real error instead of silently falling back to the CPU.
 - **Gated model / 403:** the licence of that model has not been accepted with the account of the token (links above).
 - **Out of memory:** lower `--micro_batch_tokens` (training), `--batch_size` (generation), or use smaller models. JAX reserves 92% of the GPU memory (`XLA_PYTHON_CLIENT_MEM_FRACTION` in `common.py`; export the variable to override it); do not run two GPU jobs at the same time.
-- **The first GPU step takes many minutes:** XLA compiles the model; later steps are fast.
+- **The first GPU step takes many minutes, or the first chat start has a long "Warming up" phase:** XLA compiles the models once per machine. Compiled programs are cached in `.cache/jax`, so later runs and starts are much faster (delete that folder if it ever causes trouble). In `rag.py chat` the compilation happens at start-up (about 2 minutes on a GB300), so the questions themselves are fast.
 - **A step seems to hang:** the retrieval steps run the re-ranker on the CPU and the first run downloads about 1.5 GB of models; check with `top` that a `python` process is busy.
 - **GB300 (compute capability 10.3):** JAX 0.9.2 with CUDA 13 supports it.
 

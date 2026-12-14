@@ -16,7 +16,7 @@
 <text x="560.0" y="133.0" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">python rag.py chat --gate gemma --gate_adapter outputs/gate-lora</text>
 <path d="M 560,148 L 560,168" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <rect x="30" y="168" width="1120" height="124" rx="12" fill="none" stroke="#9aa0a6" stroke-width="1.4" stroke-dasharray="7 5"/>
-<text x="48" y="188" font-size="13.5" font-weight="700" fill="#5f6368" text-anchor="start">Once, at start-up (a few minutes)</text>
+<text x="48" y="188" font-size="13.5" font-weight="700" fill="#5f6368" text-anchor="start">Once, at start-up: load, then compile (a few minutes; faster with the cache)</text>
 <rect x="48" y="200" width="350" height="80" rx="10" fill="#e8f0fe" stroke="#1f5fbf" stroke-width="1.6"/>
 <text x="223.0" y="227.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">Retrieval models + index</text>
 <text x="223.0" y="246.5" font-size="13.5" font-weight="400" fill="#1c2026" text-anchor="middle">bge-base embeddings, bge-reranker (ONNX)</text>
@@ -88,7 +88,7 @@
 <text x="710.0" y="1059" font-size="12" font-weight="600" fill="#5f6368" text-anchor="end">CPU</text>
 <path d="M 460,1112 L 460,1136" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <rect x="200.0" y="1136" width="520" height="44" rx="10" fill="#ffffff" stroke="#5f6368" stroke-width="1.6"/>
-<text x="460.0" y="1163.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">Print the answer and any warnings</text>
+<text x="460.0" y="1163.5" font-size="15" font-weight="700" fill="#1c2026" text-anchor="middle">Print the answer, any warnings and the stage times</text>
 <path d="M 200.0,1158 L 60,1158 L 60,375 L 200.0,375" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 <text x="66" y="1148" font-size="12.5" font-weight="600" fill="#5f6368" text-anchor="start">next question</text>
 <path d="M 970,918 L 970,375 L 720.0,375" fill="none" stroke="#5f6368" stroke-width="1.8" marker-end="url(#arrow)"/>
