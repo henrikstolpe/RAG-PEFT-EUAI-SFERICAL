@@ -120,7 +120,16 @@ python run_gate_eval.py         # the whole evaluation with the trained Gemma ga
 | 6 | `train_gate.py` | the Gemma gate (LoRA on Gemma 2 9B, 2 epochs) | GPU |
 | 7 | `gate.py calibrate --gate gemma` | threshold of the Gemma gate on held-out validation data | GPU, minutes |
 
-New upstream data invalidates the later steps automatically. Options: `--dry_run` (show the plan), `--force` (redo gate data, training and calibration), `--train_rerank` (build the gate training contexts with the re-ranker too: slower, closer to the real pipeline), `--gate_model hf://google/gemma-2-27b-it`, `--epochs`, `--skip_generate`.
+New upstream data invalidates the later steps automatically. Options: `--dry_run` (show the plan), `--force` (redo gate data, training and calibration), `--train_rerank` (build the gate training contexts with the re-ranker too: slower, closer to the real pipeline), `--gate_model hf://google/gemma-2-27b-it`, `--epochs`, `--skip_generate`, `--force_generate` (ignore stored questions and generate them again).
+
+**Storing the generated questions (steps 2 and 4).** The questions written by the 27B model and the gate data built from them are the same on every machine, so they can be kept in the repository instead of being regenerated. After a pipeline run, on the machine that has the files:
+
+```bash
+python data_bundle.py save                 # packs them, gzipped, into data/generated/
+git add data/generated && git commit -m "Store generated questions" && git push
+```
+
+On a new machine, `python run_gate_pipeline.py` unpacks `data/generated/` first and skips steps 2 and 4 (it prints `Stored data in data/generated: restored ...`). Only the index (about a minute), the gate training and the calibrations still run. The stored files are used only if they match the Act text and, for the gate data, the hand-written test questions in `data/eval` (fingerprints in `data/generated/manifest.json`); if you change those, the affected steps run again and you can store the new files with `python data_bundle.py save`. Existing files in `data/processed/` are never overwritten.
 
 **`run_gate_eval.py`** runs the validation of the test data, the calibration if still missing, the retrieval accuracy, the Gemma gate on the hand-written questions, and the leakage evaluation with the gate in the loop (30-60 minutes). The detailed output goes to `outputs/eval_rag/run_gate_eval.log` (one heartbeat line per minute on screen; `--verbose` shows everything). The result is five values, also saved to `outputs/eval_rag/summary_gemma_gate.txt`:
 
@@ -247,6 +256,7 @@ It reports the median tokens/s and s/step (compilation excluded and reported sep
 | `setup.sh`, `check_env.py`, `constraints/` | installation and verification |
 | `run_gate_pipeline.py`, `run_gate_eval.py` | the two commands that run everything |
 | `prepare_data.py`, `generate_data.py` | parse the Act; synthetic questions, out-of-scope questions, general prompts |
+| `data_bundle.py`, `data/generated/` | the generated questions stored in the repository (reused on a new machine) |
 | `rag.py` | index, retrieval, query expansion, answering, `ask` / `search` / `build` |
 | `chat_server.py`, `web/chat.html` | the browser chat interface |
 | `gate.py`, `build_gate_data.py`, `train_gate.py` | the answerability gate |

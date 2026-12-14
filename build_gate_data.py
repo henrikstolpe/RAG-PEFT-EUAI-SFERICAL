@@ -21,6 +21,7 @@ import time
 import zlib
 from pathlib import Path
 
+import data_bundle
 import rag
 
 
@@ -142,6 +143,7 @@ def main():
         with open(out / f"{name}.jsonl", "w", encoding="utf-8") as f:
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    data_bundle.write_gate_meta(data_dir, args.eval_dir)
     print(f"Wrote {out}/gate_train.jsonl ({len(train)}) and {out}/gate_val.jsonl ({len(val)})")
 
 

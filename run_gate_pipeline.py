@@ -21,7 +21,11 @@ import sys
 import time
 from pathlib import Path
 
+import data_bundle
+
 DATA = Path("data/processed")
+EVAL = Path("data/eval")
+BUNDLE = Path("data/generated")
 INDEX = Path("data/rag_index/meta.json")
 CALIBRATION = DATA / "gate_calibration.json"
 ADAPTER_FILE = "lora_weights.lora.h5"
@@ -64,20 +68,40 @@ def main():
 
     py = sys.executable
     adapter = Path(args.gate_dir) / ADAPTER_FILE
+    # Questions stored in the repository (data/generated) are unpacked first, so a new machine need not generate them.
+    restored = [] if args.force_generate else data_bundle.restore(DATA, EVAL, BUNDLE, dry_run=args.dry_run)
+    if restored:
+        print(f"Stored data in {BUNDLE}: {'would use' if args.dry_run else 'restored'} {', '.join(restored)}", flush=True)
+
+    def have(name):
+        return (DATA / name).exists() or name in restored
+
     gen = [py, "generate_data.py"] + (["--model", args.model] if args.model else [])
-    for marker, flag in ((".qa_done", "--skip_qa"), (".oos_done", "--skip_oos")):
-        if (DATA / marker).exists() and not args.force_generate:
+    for marker, name, flag in ((".qa_done", "synthetic_qa.jsonl", "--skip_qa"), (".oos_done", "oos_questions.jsonl", "--skip_oos")):
+        if ((DATA / marker).exists() or name in restored) and not args.force_generate:
             gen.append(flag)
     # general_prompts.jsonl is new; data from an earlier version has the same prompts in replay.jsonl
-    prompts_files = (DATA / "general_prompts.jsonl", DATA / "replay.jsonl")
-    generated = all((DATA / m).exists() for m in (".qa_done", ".oos_done")) and any(f.exists() for f in prompts_files)
-    gate_data_ok = newer(DATA / "gate_val.jsonl", INDEX, DATA / "oos_questions.jsonl", *prompts_files) and \
-        newer(DATA / "gate_train.jsonl", INDEX, DATA / "oos_questions.jsonl", *prompts_files)
+    generated = all((DATA / m).exists() or n in restored for m, n in ((".qa_done", "synthetic_qa.jsonl"), (".oos_done", "oos_questions.jsonl"))) \
+        and (have("general_prompts.jsonl") or have("replay.jsonl"))
+
+    # The gate data is current when it was built from the present questions and test data (content fingerprint, not file times,
+    # so data unpacked from the repository counts too).
+    gate_files = [DATA / n for n in data_bundle.GATE_FILES]
+    if all(f.exists() for f in gate_files):
+        if (DATA / data_bundle.META).exists():
+            gate_data_ok = data_bundle.gate_data_current(DATA, EVAL)
+        else:  # built before the fingerprint existed: judge by file times once, then record it
+            prompts_files = (DATA / "general_prompts.jsonl", DATA / "replay.jsonl")
+            gate_data_ok = all(newer(f, INDEX, DATA / "oos_questions.jsonl", *prompts_files) for f in gate_files)
+            if gate_data_ok and not args.dry_run:
+                data_bundle.write_gate_meta(DATA, EVAL)
+    else:
+        gate_data_ok = all(n in restored for n in data_bundle.GATE_FILES)
 
     # (number, title, command, needed now?)
     steps = [
         (1, "prepare_data.py: parse the Act", [py, "prepare_data.py"], not (DATA / "chunks.jsonl").exists()),
-        (2, "generate_data.py: synthetic questions and out-of-scope questions (GPU, long)", gen,
+        (2, "generate_data.py: synthetic questions and out-of-scope questions (GPU)", gen,
          not args.skip_generate and (args.force_generate or not generated)),
         (3, "rag.py build: embedding index", [py, "rag.py", "build"], not index_ready()),
         (4, "build_gate_data.py: gate training and validation data",
@@ -91,8 +115,9 @@ def main():
          [py, "gate.py", "calibrate", "--gate", "gemma", "--gate_model", args.gate_model, "--gate_adapter", args.gate_dir],
          not calibrated("gemma", adapter, args.gate_dir) or args.force),
     ]
-    # New data invalidates everything built from it; a retrained gate must be recalibrated.
-    invalidates = {1: {3, 4, 5, 6, 7}, 2: {3, 4, 5, 6, 7}, 3: {4, 5, 6, 7}, 4: {5, 6, 7}, 6: {7}}
+    # New data invalidates what is built from it. The gate data is not listed after steps 1-3: it carries a fingerprint of its
+    # inputs, so it is rebuilt exactly when those change. A retrained gate must be recalibrated.
+    invalidates = {1: {3}, 2: {3}, 4: {5, 6, 7}, 6: {7}}
 
     forced, t_all = set(), time.time()
     for number, title, cmd, needed in steps:
@@ -114,6 +139,9 @@ def main():
     extra = (f" --gate_model {args.gate_model}" if args.gate_model != DEFAULT_GATE_MODEL else "") + \
             (f" --gate_dir {args.gate_dir}" if args.gate_dir != "outputs/gate-lora" else "")
     print(f"\nFinished in {(time.time() - t_all) / 60:.1f} min. Next: python run_gate_eval.py{extra}")
+    if not (BUNDLE / "manifest.json").exists() and not args.dry_run:
+        print(f"Tip: `python data_bundle.py save` packs the generated questions into {BUNDLE}; committed to the repository, "
+              f"a new machine can skip steps 2 and 4.")
 
 
 if __name__ == "__main__":
