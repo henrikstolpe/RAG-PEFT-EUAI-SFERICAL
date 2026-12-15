@@ -31,7 +31,7 @@ answer + citation check (are the cited provisions retrieved? are the quotes verb
 | Embeddings | `BAAI/bge-base-en-v1.5` | no | CPU (ONNX) |
 | Re-ranker | `BAAI/bge-reranker-base` | no | CPU (ONNX) |
 | Answerability gate | Gemma 2 9B Instruct + a LoRA adapter trained by [train_gate.py](train_gate.py) | **yes** | GPU |
-| Answering model | Gemma 2 27B Instruct, untuned | no | GPU; replaceable (see below) |
+| Answering model | Gemma 2 27B Instruct, untuned (default); GLM-5.3 via vLLM (optional) | no | GPU or vLLM server |
 
 The answering model is created in one place, `make_llm` in [rag.py](rag.py): replace it with any client that offers `generate(prompt) -> str` (for example a call to a vLLM server) and query expansion, answering and the evaluation all use it. The questions that serve as search keys and as training data for the gate are stored in the repository ([data/questions/](data/questions)); they were written by hand from the text of the Act.
 
@@ -175,6 +175,19 @@ python rag.py ask --interactive --gate gemma --gate_adapter outputs/gate-lora   
 python rag.py ask "..." --gate reranker                                          # the training-free gate
 python rag.py search "Which AI practices are banned?"                            # retrieval only (CPU)
 ```
+
+### Optional vLLM answering model
+
+Use `--vllm` to switch the answering model from the local Gemma model to the GLM-5.3 vLLM service. This works with both terminal and browser chat, and one-shot `ask`:
+
+```bash
+export VLLM_API_KEY="your-vllm-api-key"
+python rag.py chat --vllm --gate gemma --gate_adapter outputs/gate-lora
+# or: python chat_server.py --vllm --port 8001 --gate gemma --gate_adapter outputs/gate-lora
+# or: python rag.py ask "..." --vllm
+```
+
+The default API URL is `http://127.0.0.1:8000/v1` (for example, when the service is port-forwarded locally). Override it with `VLLM_BASE_URL` if needed. Since the default vLLM port is 8000, run browser chat on another port such as `--port 8001`. Keep the API key in the environment; do not put it in repository files. Without `--vllm`, the existing local answering model remains in use.
 
 A refused question prints that the retrieved provisions do not contain the answer, plus the closest provisions. The gate model and the answering model are separate (about 75 GB of weights for the default 9B gate and 27B answerer).
 

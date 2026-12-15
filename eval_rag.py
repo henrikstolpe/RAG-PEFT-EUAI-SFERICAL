@@ -468,9 +468,11 @@ def main():
     r.add_argument("--ablate", action="store_true", help="Also run simpler configurations for comparison")
     r.add_argument("--expand", action="store_true", help="Also use LLM query expansion (needs the GPU)")
     r.add_argument("--model", default=None)
+    r.add_argument("--vllm", action="store_true", help="Use the remote GLM-5.3 vLLM API (requires VLLM_API_KEY)")
     r.set_defaults(fn=cmd_retrieval)
     lk = sub.add_parser("leakage", parents=[parent], help="parametric leakage tests")
     lk.add_argument("--model", default=None, help="KerasHub preset or hf:// handle (default: common.DEFAULT_MODEL)")
+    lk.add_argument("--vllm", action="store_true", help="Use the remote GLM-5.3 vLLM API (requires VLLM_API_KEY)")
     lk.add_argument("--max_items", type=int, default=0, help="Use only the first N questions of each test (quick check)")
     G.add_gate_args(lk)
     lk.set_defaults(fn=cmd_leakage)
@@ -478,7 +480,7 @@ def main():
     G.add_gate_args(gp, choices=("reranker", "gemma", "both"), default="reranker")
     gp.set_defaults(fn=cmd_gate)
     args = p.parse_args()
-    if args.cmd == "leakage" or (args.cmd == "retrieval" and args.expand):
+    if (args.cmd == "leakage" or (args.cmd == "retrieval" and args.expand)) and not args.vllm:
         if args.model is None:
             import common
 

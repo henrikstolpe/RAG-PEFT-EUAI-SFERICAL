@@ -19,8 +19,11 @@ Commands:
 import argparse
 import json
 import math
+import os
 import re
 import time
+import urllib.error
+import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -297,8 +300,10 @@ class RagIndex:
         return "\n\n".join(blocks)
 
 
-# ---------- LLM part (GPU) ----------
+# ---------- LLM backends ----------
 ANSWER_LENGTH = 6144  # one fixed generate() shape: the model is compiled once for expansion and answering
+VLLM_MODEL_ID = "zai-org/GLM-5.3"
+VLLM_DEFAULT_BASE_URL = "http://127.0.0.1:8000/v1"
 
 
 def chat_prompt(text):
@@ -331,8 +336,49 @@ class Llm:
         self.generate("Say hello.")
 
 
+class VllmLlm:
+    """OpenAI-compatible vLLM client with the same generate(prompt) interface."""
+
+    def __init__(self):
+        self.api_key = os.environ.get("VLLM_API_KEY")
+        if not self.api_key:
+            raise RuntimeError("Set VLLM_API_KEY in the environment to use --vllm.")
+        self.base_url = os.environ.get("VLLM_BASE_URL", VLLM_DEFAULT_BASE_URL).rstrip("/")
+        if not self.base_url:
+            raise ValueError("VLLM_BASE_URL must not be empty.")
+
+    def generate(self, prompt):
+        payload = json.dumps({
+            "model": VLLM_MODEL_ID,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0,
+            "max_tokens": ANSWER_LENGTH,
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=payload,
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                result = json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", "replace")
+            raise RuntimeError(f"vLLM request failed with HTTP {error.code}: {detail}") from error
+        try:
+            answer = result["choices"][0]["message"]["content"]
+        except (IndexError, KeyError, TypeError) as error:
+            raise RuntimeError("vLLM returned an invalid chat-completions response.") from error
+        if not isinstance(answer, str):
+            raise RuntimeError("vLLM returned a non-text answer.")
+        return answer.strip()
+
+
 def make_llm(args):
     """The single place where the answering model is created; replace it to use a different backend."""
+    if getattr(args, "vllm", False):
+        return VllmLlm()
     import common
 
     return Llm(getattr(args, "model", None) or common.DEFAULT_MODEL)
@@ -644,6 +690,7 @@ def main():
     c.add_argument("--no_warmup", action="store_true", help="Skip compiling the models at start-up (the first questions are then slow)")
     for sp in (a, c):
         sp.add_argument("--model", default=None, help="KerasHub preset or hf:// handle of the answering model (default: common.DEFAULT_MODEL, untuned)")
+        sp.add_argument("--vllm", action="store_true", help="Use the remote GLM-5.3 vLLM API (requires VLLM_API_KEY)")
         sp.add_argument("--no_expand", action="store_true", help="Skip LLM query expansion")
         sp.add_argument("--expansions", type=int, default=3)
         add_gate_args(sp)

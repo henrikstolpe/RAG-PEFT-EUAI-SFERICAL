@@ -174,6 +174,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, parents=[rag.common_parser()],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", default=None, help="Answering model (default: the project default, Gemma 2 27B, untuned)")
+    p.add_argument("--vllm", action="store_true", help="Use the remote GLM-5.3 vLLM API (requires VLLM_API_KEY)")
     p.add_argument("--host", default="127.0.0.1", help="Address to listen on (default: this machine only)")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--allow_host", action="append", default=[], help="Extra host name that browsers use to reach the server")
@@ -182,21 +183,23 @@ def main():
     p.add_argument("--no_warmup", action="store_true", help="Skip compiling the models at start-up (the first questions are then slow)")
     G.add_gate_args(p)
     args = p.parse_args()
-    if args.model is None:
+    if args.model is None and not args.vllm:
         import common
 
         args.model = common.DEFAULT_MODEL
 
     print("Loading the index and the retrieval models ...", flush=True)
     index = rag.make_index(args)
-    print("Loading the answering model (this takes a few minutes) ...", flush=True)
+    print("Connecting to the vLLM answering model ..." if args.vllm else
+          "Loading the answering model (this takes a few minutes) ...", flush=True)
     llm = rag.make_llm(args)
     print("Loading the answerability gate ..." if args.gate != "none" else
           "No answerability gate (add --gate gemma --gate_adapter outputs/gate-lora to refuse unanswerable questions).", flush=True)
     gate = G.make_gate(args)
     if not args.no_warmup:
         rag.warm_up(llm, gate)
-    description = (f"answering model: {args.model} (untuned) | gate: " +
+    answerer = f"{rag.VLLM_MODEL_ID} via vLLM" if args.vllm else f"answering model: {args.model} (untuned)"
+    description = (f"{answerer} | gate: " +
                    (f"{gate.name}" if gate else "none") + f" | query expansion: {'off' if args.no_expand else 'on'}")
     service = ChatService(index, llm, gate, expand=not args.no_expand, expansions=args.expansions, top_k=args.top_k,
                           candidates=args.candidates, cfg=rag.cfg_from_args(args), description=description)
